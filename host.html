@@ -341,7 +341,9 @@ function render() {
   const both = s.claimed.artist && s.claimed.song;
   $('hint').textContent = both ? 'Artist and song both claimed. Tap Next song.' :
     answering ? 'Score what they got right, or tap Wrong to lock them out.' :
-    s.status === 'closed' ? 'Announce it, tap Reopen, then start the music.' : '';
+    s.status === 'closed' ? 'Announce it, tap Reopen, then start the music.' :
+    s.status === 'open' ? 'Waiting for a buzz. Artist, Song and Wrong light up once a player buzzes in from their phone.' :
+    'Tap Start game to open the buzzers. The other buttons light up once a player buzzes in.';
 
   // Playlist
   if (document.activeElement !== $('playlist')) $('playlist').value = s.playlist || '';
