@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f1020">
+<title>Song Quiz Buzzer</title>
+<link rel="stylesheet" href="css/app.css">
+<style>
+  body { min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; text-align:center; padding:24px; }
+  h1 { margin:0; font-size:2.2rem; }
+  .card { width:min(360px, 100%); display:grid; gap:12px; }
+  a.big { display:block; padding:20px; border-radius:16px; font-size:1.3rem; font-weight:800; color:#fff; text-decoration:none; }
+  #code { text-transform:uppercase; text-align:center; font-size:1.6rem; letter-spacing:.2em; font-weight:800; padding:14px; }
+  ol { text-align:left; color:var(--muted); line-height:1.6; padding-left:1.2em; }
+</style>
+</head>
+<body>
+  <h1>🎵 Song Quiz Buzzer</h1>
+  <p class="muted">Phones are the buzzers. First team in locks everyone else out.</p>
+  <div class="card">
+    <input type="text" id="code" maxlength="4" placeholder="ROOM" autocapitalize="characters" autocomplete="off">
+    <button class="big good" id="join">Join a game</button>
+    <a class="big" href="host.html" id="host" style="background:#3a3d6e">Host a game on this screen</a>
+  </div>
+  <div class="card panel">
+    <b>How it works</b>
+    <ol>
+      <li>The host opens this site on a laptop or TV and taps <b>Host a game</b>.</li>
+      <li>The host scans the private host code with their phone to get the remote.</li>
+      <li>Everyone else scans the player code, picks a team, and buzzes.</li>
+      <li>Music plays from Spotify as usual. The host pauses and plays it when the remote says so.</li>
+    </ol>
+  </div>
+<script>
+  const local = new URLSearchParams(location.search).get('local') === '1' ? '&local=1' : '';
+  if (local) document.getElementById('host').href = 'host.html?local=1';
+  const code = document.getElementById('code');
+  code.addEventListener('input', () => { code.value = code.value.toUpperCase().replace(/[^A-Z]/g, ''); });
+  document.getElementById('join').onclick = () => { if (code.value.length === 4) location.href = 'play.html?room=' + code.value + local; else code.focus(); };
+  code.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('join').click(); });
+</script>
+</body>
+</html>

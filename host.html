@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#0f1020">
+<title>Song Quiz Buzzer · Host</title>
+<link rel="stylesheet" href="css/app.css">
+<style>
+  .wrap { max-width:1400px; margin:0 auto; padding:20px; display:grid; gap:20px; grid-template-columns: 1fr 400px; }
+  .col { display:grid; gap:20px; align-content:start; }
+  #banner { border-radius:18px; padding:26px; text-align:center; font-size:2.6rem; font-weight:800; min-height:150px; display:flex; flex-direction:column; justify-content:center; transition:background .2s; }
+  #banner small { display:block; font-size:1.1rem; font-weight:500; opacity:.85; margin-top:8px; }
+  #timer { font-size:5rem; font-weight:900; line-height:1; margin-top:6px; font-variant-numeric:tabular-nums; }
+  #timer.zero { animation:blink .5s steps(1) infinite; }
+  @keyframes blink { 50% { opacity:.25; } }
+  #timebar { height:10px; background:rgba(255,255,255,.25); border-radius:99px; margin:12px auto 0; width:60%; overflow:hidden; }
+  #timebar div { height:100%; background:#fff; border-radius:99px; }
+  #cue { border-radius:16px; padding:16px 18px; font-size:1.5rem; font-weight:800; text-align:center; background:#2c2e52; }
+  #cue small { display:block; font-size:.9rem; font-weight:500; opacity:.85; margin-top:4px; }
+  #cue.play { background:#1f7a4d; } #cue.pause { background:#b3261e; } #cue.next { background:#7a5af8; }
+  #cue.fresh { animation:cueflash .45s steps(1) 6; }
+  @keyframes cueflash { 50% { filter:brightness(1.7); } }
+  #scores { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:14px; }
+  .team { border-radius:16px; padding:16px; position:relative; border:3px solid transparent; }
+  .team .name { font-weight:700; font-size:1.15rem; }
+  .team .score { font-size:3rem; font-weight:800; line-height:1.1; }
+  .team .players { font-size:.85rem; opacity:.85; min-height:1.2em; }
+  .team.out { opacity:.35; }
+  .team.up { border-color:#fff; box-shadow:0 0 0 4px rgba(255,255,255,.25); }
+  .team .tag { position:absolute; top:10px; right:12px; font-size:.75rem; font-weight:700; background:rgba(0,0,0,.35); padding:3px 8px; border-radius:99px; }
+  .qrbox { background:#fff; padding:8px; border-radius:12px; flex:none; line-height:0; }
+  .qrbox svg { width:100%; height:100%; }
+  #join { display:flex; gap:16px; align-items:center; }
+  #joinQr { width:170px; height:170px; }
+  #remoteQr { width:120px; height:120px; }
+  #code { font-size:3.4rem; font-weight:800; letter-spacing:.12em; }
+  .url { color:var(--muted); word-break:break-all; font-size:.85rem; }
+  .controls { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .controls .full { grid-column:1 / -1; }
+  #buzzlog { font-size:.95rem; line-height:1.6; color:var(--muted); }
+  #buzzlog b { color:var(--text); }
+  .row { display:flex; gap:8px; align-items:center; margin-bottom:8px; }
+  .swatch { width:16px; height:16px; border-radius:4px; flex:none; }
+  #netstate { font-size:.85rem; color:var(--muted); }
+  #netstate.bad { color:#ff8a8a; font-weight:700; }
+  #startOverlay { position:fixed; inset:0; background:rgba(8,8,20,.95); display:flex; align-items:center; justify-content:center; flex-direction:column; gap:14px; z-index:10; text-align:center; padding:20px; }
+  #startOverlay h1 { margin:0; font-size:2.2rem; }
+  body.remote .tv-only { display:none !important; }
+  body:not(.remote) .remote-only { display:none !important; }
+  body.remote .wrap { grid-template-columns:1fr; max-width:560px; padding:14px; gap:14px; }
+  body.remote #banner { font-size:1.8rem; min-height:110px; padding:18px; }
+  body.remote #timer { font-size:3.4rem; }
+  body.remote #cue { font-size:1.7rem; padding:20px; }
+  #miniScores .row span.n { flex:1; font-weight:700; }
+  #miniScores .row span.s { font-weight:800; font-size:1.2rem; min-width:2.2em; text-align:right; }
+  @media (max-width:900px) { .wrap { grid-template-columns:1fr; } #banner { font-size:1.8rem; } }
+</style>
+</head>
+<body>
+<div id="startOverlay">
+  <h1>🎵 Song Quiz Buzzer</h1>
+  <p class="muted" id="overlayMsg">This screen runs the game. Put it on the TV.</p>
+  <button class="big good" id="newBtn">Start a new game</button>
+  <button class="big" id="resumeBtn" style="display:none">Resume game</button>
+</div>
+
+<div class="wrap">
+  <div class="col">
+    <div id="banner">Waiting to start<small>Players: scan the code to join</small></div>
+    <div id="cue">Getting ready</div>
+    <div class="panel tv-only"><h2>Scoreboard</h2><div id="scores"></div></div>
+  </div>
+
+  <div class="col">
+    <div class="panel tv-only">
+      <h2>Players: scan to join</h2>
+      <div id="join">
+        <div class="qrbox" id="joinQr"></div>
+        <div><div class="muted">Room code</div><div id="code">····</div><div class="url" id="joinUrl"></div></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Host controls · Song <span id="songNum">0</span></h2>
+      <div class="controls">
+        <button class="big good full" id="bStart">Start game</button>
+        <button class="good" id="bArtist">Artist ✓ +1</button>
+        <button class="good" id="bSong">Song ✓ +1</button>
+        <button class="bad full" id="bWrong">Wrong: lock them out</button>
+        <button class="warn full big" id="bReopen">Reopen buzzing ▶</button>
+        <button class="full big" id="bNext">Next song ⏭</button>
+        <button class="small full" id="bUnlock">Unlock all teams for this song</button>
+      </div>
+      <p class="muted" id="hint"></p>
+      <div id="netstate"></div>
+    </div>
+
+    <div class="panel remote-only"><h2>Scores</h2><div id="miniScores"></div></div>
+
+    <div class="panel tv-only">
+      <h2>Host: scan with your phone</h2>
+      <div class="row" style="align-items:flex-start; gap:14px;">
+        <div class="qrbox" id="remoteQr"></div>
+        <div class="muted">Your phone becomes the host remote: buttons, scores and music cues. Keep this code to yourself.<div class="url" id="remoteUrl" style="margin-top:6px"></div></div>
+      </div>
+    </div>
+
+    <div class="panel"><h2>Buzz order this song</h2><div id="buzzlog">No buzzes yet.</div></div>
+
+    <div class="panel">
+      <h2>Game setup</h2>
+      <div class="muted">Spotify playlist link (optional)</div>
+      <div class="row"><input type="text" id="playlist" placeholder="https://open.spotify.com/playlist/…"></div>
+      <div class="row"><a id="openPlaylist" class="btnlink" target="_blank" rel="noopener" style="display:none">Open playlist in Spotify ↗</a></div>
+      <div class="muted" style="margin:10px 0 6px">Teams</div>
+      <div id="teamEdit"></div>
+      <div class="row"><button class="small" id="bAddTeam">+ Add team</button></div>
+      <label class="row">Answer countdown
+        <select id="answerSecs"><option value="0">Off</option><option value="3">3 s</option><option value="5">5 s</option><option value="10">10 s</option><option value="15">15 s</option></select></label>
+      <label class="row"><input type="checkbox" id="penalty"> −1 for a wrong answer with nothing right</label>
+      <label class="row"><input type="checkbox" id="speakHere"> Shout team names on this screen</label>
+      <div class="row"><button class="small bad" id="bReset">Reset scores</button></div>
+    </div>
+  </div>
+</div>
+
+<script src="js/peerjs.min.js"></script>
+<script src="js/qrcode.js"></script>
+<script src="js/net.js"></script>
+<script src="js/game.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const IS_REMOTE = !!(params.get('room') && params.get('key'));
+if (IS_REMOTE) document.body.classList.add('remote');
+
+let state = null, game = null, net = null, client = null, audioCtx = null;
+const ROOM = IS_REMOTE ? params.get('room').toUpperCase() : null;
+const KEY = IS_REMOTE ? params.get('key') : null;
+
+function load(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }
+function store(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }
+function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+$('speakHere').checked = IS_REMOTE ? false : (load('sqb_speak') ?? '1') === '1';
+$('speakHere').onchange = () => store('sqb_speak', $('speakHere').checked ? '1' : '0');
+
+function unlockAudio() {
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (_) {}
+  try { if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } } catch (_) {}
+}
+function tone(freq, dur, type = 'square', at = 0) {
+  try { if (!audioCtx) return; const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type; o.frequency.value = freq; g.gain.value = 0.16; o.connect(g).connect(audioCtx.destination);
+    o.start(audioCtx.currentTime + at); o.stop(audioCtx.currentTime + at + dur); } catch (_) {}
+}
+function shout(text) {
+  tone(520, 0.35);
+  if (!$('speakHere').checked || !('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; u.pitch = 1.1;
+  setTimeout(() => speechSynthesis.speak(u), 300);
+}
+
+// ---------- TV (referee) mode ----------
+const SAVE_KEY = 'sqb_game' + (SQNet.LOCAL ? '_local' : '');
+if (!IS_REMOTE) {
+  const saved = (() => { try { return JSON.parse(load(SAVE_KEY) || 'null'); } catch (_) { return null; } })();
+  if (saved && saved.code) {
+    $('resumeBtn').style.display = '';
+    $('resumeBtn').textContent = `Resume game ${saved.code} (${saved.teams.length} teams, song ${saved.song})`;
+  }
+  $('newBtn').onclick = () => startTV(null);
+  $('resumeBtn').onclick = () => startTV(saved);
+} else {
+  $('startOverlay').innerHTML = `<h1>🎵 Host remote</h1><p class="muted">Room ${esc(ROOM)}</p><button class="big good" id="goRemote">Connect</button>`;
+  $('goRemote').onclick = () => { unlockAudio(); $('startOverlay').remove(); startRemote(); };
+}
+
+function startTV(saved) {
+  unlockAudio();
+  $('startOverlay').remove();
+  game = new SQGame.Game(saved, onGameEvent);
+  persist();
+  const code = game.s.code;
+  $('code').textContent = code;
+  const base = SQNet.siteBase();
+  const joinUrl = `${base}play.html?room=${code}${SQNet.localSuffix()}`;
+  const remoteUrl = `${base}host.html?room=${code}&key=${game.s.hostKey}${SQNet.localSuffix()}`;
+  $('joinUrl').textContent = joinUrl.replace(/^https?:\/\//, '');
+  $('remoteUrl').textContent = remoteUrl.replace(/^https?:\/\//, '');
+  $('joinQr').innerHTML = SQNet.qrSvg(joinUrl, 170);
+  $('remoteQr').innerHTML = SQNet.qrSvg(remoteUrl, 120);
+  setNet('Starting…');
+  net = SQNet.createHost(code, {
+    onReady: () => setNet(''),
+    onOpen: () => {},
+    onClose: () => {},
+    onMessage: onClientMessage,
+    onError: (kind, err, n) => {
+      if (kind === 'id-taken') setNet(`Reclaiming room ${code}… (${n})`, true);
+      else if (kind === 'network') setNet('Lost connection to the internet. Players may not be able to join.', true);
+      else setNet('Connection problem: ' + kind, true);
+    },
+  });
+  setInterval(() => { if (state && state.status === 'answering') render(); }, 1000); // keep remaining time fresh for late joiners
+  onGameEvent('state');
+}
+
+function persist() { store(SAVE_KEY, JSON.stringify(game.s)); }
+
+function onGameEvent(kind, data) {
+  if (kind === 'state') {
+    state = game.publicState();
+    persist();
+    net && net.broadcast({ t: 'state', state });
+    render();
+  } else {
+    net && net.broadcast({ t: kind, ...data });
+    handleEvent(kind, data);
+  }
+}
+
+function onClientMessage(cid, m) {
+  if (!m || typeof m !== 'object') return;
+  const reply = (obj) => net.send(cid, { id: m.id, ...obj });
+  switch (m.t) {
+    case 'hello':
+      net.send(cid, { t: 'state', state: game.publicState() });
+      if (m.role === 'remote') reply({ ok: m.key === game.s.hostKey });
+      else reply({ ok: true, me: m.pid ? game.me(m.pid) : null });
+      break;
+    case 'join': reply({ ok: true, pid: game.join(m.pid, m.name, m.teamId) }); break;
+    case 'buzz': reply(game.buzz(m.pid)); break;
+    case 'host':
+      if (m.key !== game.s.hostKey) return reply({ ok: false, reason: 'not-host' });
+      reply(game.action(m));
+      break;
+  }
+}
+
+// ---------- remote mode ----------
+function startRemote() {
+  setNet('Connecting to the TV…');
+  client = SQNet.createClient(ROOM, {
+    onStatus: (s) => setNet(s === 'connected' ? '' : s === 'no-host' ? 'Can’t find the game. Is the host screen open?' : 'Connecting…', s !== 'connected'),
+    onConnect: async () => {
+      const r = await client.request({ t: 'hello', role: 'remote', key: KEY });
+      if (!r.ok) setNet('This host link is not valid for this game.', true);
+    },
+    onMessage: (m) => {
+      if (m.t === 'state') { state = m.state; render(); }
+      else handleEvent(m.t, m);
+    },
+  });
+}
+
+async function act(action, extra = {}) {
+  if (!IS_REMOTE) return game.action({ action, ...extra });
+  const r = await client.request({ t: 'host', key: KEY, action, ...extra });
+  if (r && r.reason === 'timeout') setNet('No answer from the TV. Check it is still open.', true);
+  return r;
+}
+
+function handleEvent(kind, d) {
+  if (kind === 'shout') shout(d.team + '!');
+}
+
+function setNet(msg, bad) { $('netstate').textContent = msg; $('netstate').classList.toggle('bad', !!bad); }
+
+// ---------- rendering ----------
+const team = (id) => state.teams.find((t) => t.id === id);
+let lastCue = null, deadline = 0, timesUpPlayed = false;
+
+function cueInfo(s) {
+  if (s.status === 'idle') return ['', 'Get the music ready', 'Open your playlist in Spotify, paused on the first song. Then tap Start game.'];
+  if (s.status === 'answering' || s.status === 'closed') return ['pause', '⏸ PAUSE the music', s.status === 'answering' ? 'Someone buzzed in' : 'Tap Reopen when you’re ready, then play'];
+  if (s.musicCue === 'next') return ['next', '⏭ SKIP to the next song', 'Then make sure it’s playing'];
+  return ['play', '▶ PLAY the music', 'Buzzers are open'];
+}
+
+function render() {
+  const s = state; if (!s) return;
+  $('songNum').textContent = s.song;
+
+  // Banner
+  const b = $('banner');
+  if (s.status === 'idle') { b.style.background = '#2c2e52'; b.innerHTML = `Waiting to start<small>${s.playerCount} player${s.playerCount === 1 ? '' : 's'} joined</small>`; }
+  else if (s.status === 'open') { b.style.background = '#1f7a4d'; b.innerHTML = `BUZZERS OPEN<small>Song ${s.song}${s.lockedOut.length ? ' · out: ' + s.lockedOut.map((id) => esc(team(id)?.name || '')).join(', ') : ''}</small>`; }
+  else if (s.status === 'answering') { const t = team(s.answeringTeam); b.style.background = t ? t.color : '#555';
+    b.innerHTML = `${esc(t ? t.name : '')}<small>${esc(s.answeringPlayerName || '')} is answering</small>` + (s.answerRemainingMs !== null ? '<div id="timer"></div><div id="timebar"><div></div></div>' : ''); }
+  else { b.style.background = '#5a2330'; b.innerHTML = `Buzzers closed<small>Host will reopen</small>`; }
+
+  // Music cue
+  const [cls, big, small] = cueInfo(s);
+  const cue = $('cue');
+  cue.className = cls;
+  cue.innerHTML = `${big}<small>${small}</small>`;
+  const cueKey = cls + ':' + s.song;
+  if (lastCue !== null && cueKey !== lastCue && cls) {
+    void cue.offsetWidth; cue.classList.add('fresh');
+    if (IS_REMOTE && navigator.vibrate) navigator.vibrate(cls === 'pause' ? [200, 80, 200] : 120);
+  }
+  lastCue = cueKey;
+
+  // Countdown
+  deadline = s.answerRemainingMs !== null ? performance.now() + s.answerRemainingMs : 0;
+  if (deadline && s.answerRemainingMs > 0) timesUpPlayed = false;
+  tick();
+
+  // Scoreboard (TV)
+  $('scores').innerHTML = s.teams.map((t) => {
+    const out = s.lockedOut.includes(t.id), up = s.answeringTeam === t.id;
+    const tags = [];
+    if (s.claimed.artist === t.id) tags.push('artist');
+    if (s.claimed.song === t.id) tags.push('song');
+    return `<div class="team ${out ? 'out' : ''} ${up ? 'up' : ''}" style="background:${t.color}">
+      ${up ? '<span class="tag">ANSWERING</span>' : out ? '<span class="tag">OUT</span>' : tags.length ? `<span class="tag">${tags.join(' + ')} ✓</span>` : ''}
+      <div class="name">${esc(t.name)}</div><div class="score">${t.score}</div>
+      <div class="players">${t.players.map(esc).join(', ') || '&nbsp;'}</div></div>`;
+  }).join('');
+
+  // Mini scores (remote)
+  $('miniScores').innerHTML = [...s.teams].sort((a, b) => b.score - a.score).map((t) => `<div class="row">
+    <span class="swatch" style="background:${t.color}"></span><span class="n">${esc(t.name)}</span>
+    <button class="small" data-act="minus" data-id="${t.id}">−</button><span class="s">${t.score}</span>
+    <button class="small" data-act="plus" data-id="${t.id}">+</button></div>`).join('');
+
+  // Controls
+  const answering = s.status === 'answering';
+  $('bStart').style.display = s.status === 'idle' ? '' : 'none';
+  $('bArtist').disabled = !answering || !!s.claimed.artist;
+  $('bSong').disabled = !answering || !!s.claimed.song;
+  $('bWrong').disabled = !answering;
+  $('bReopen').disabled = s.status === 'open' || s.status === 'idle';
+  $('bNext').disabled = s.status === 'idle';
+  $('bUnlock').disabled = !s.lockedOut.length;
+  $('penalty').checked = s.penalty;
+  $('answerSecs').value = String(s.answerSecs);
+  const both = s.claimed.artist && s.claimed.song;
+  $('hint').textContent = both ? 'Artist and song both claimed. Tap Next song.' :
+    answering ? 'Score what they got right, or tap Wrong to lock them out.' :
+    s.status === 'closed' ? 'Announce it, tap Reopen, then start the music.' : '';
+
+  // Playlist
+  if (document.activeElement !== $('playlist')) $('playlist').value = s.playlist || '';
+  const pl = s.playlist && /^https:\/\/(open\.spotify\.com|spotify\.link)\//.test(s.playlist) ? s.playlist : '';
+  $('openPlaylist').style.display = pl ? '' : 'none';
+  if (pl) $('openPlaylist').href = pl;
+
+  // Buzz log
+  $('buzzlog').innerHTML = s.buzzes.length ? s.buzzes.map((x) => {
+    const t = team(x.teamId);
+    return x.behindMs !== undefined
+      ? `↳ ${esc(t ? t.name : '?')} (${esc(x.player)}) was ${fmtBehind(x.behindMs)} behind`
+      : `<b style="color:${t ? t.color : '#fff'}">${esc(t ? t.name : '?')}</b> · ${esc(x.player)} · ${(x.ms / 1000).toFixed(2)}s after open`;
+  }).join('<br>') : 'No buzzes yet.';
+
+  // Team editor (don't rebuild while typing)
+  if (!document.activeElement || !document.activeElement.classList.contains('teamName')) {
+    $('teamEdit').innerHTML = s.teams.map((t) => `<div class="row">
+      <span class="swatch" style="background:${t.color}"></span>
+      <input type="text" class="teamName" data-id="${t.id}" value="${esc(t.name)}">
+      <button class="small" data-act="minus" data-id="${t.id}">−</button>
+      <button class="small" data-act="plus" data-id="${t.id}">+</button>
+      <button class="small bad" data-act="remove" data-id="${t.id}">✕</button></div>`).join('');
+  }
+}
+
+function fmtBehind(ms) { return ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(2) + ' s'; }
+
+function tick() {
+  const el = document.getElementById('timer'); if (!el || !deadline || !state || state.status !== 'answering') return;
+  const left = Math.max(0, deadline - performance.now());
+  el.textContent = left > 0 ? Math.ceil(left / 1000) : 'TIME!';
+  el.classList.toggle('zero', left <= 0);
+  const bar = document.querySelector('#timebar div'); if (bar) bar.style.width = (100 * left / (state.answerSecs * 1000)) + '%';
+  if (left <= 0 && !timesUpPlayed) { timesUpPlayed = true; [0, 0.18, 0.36].forEach((t) => tone(220, 0.14, 'sawtooth', t)); if (IS_REMOTE && navigator.vibrate) navigator.vibrate(300); }
+}
+setInterval(tick, 100);
+
+// ---------- wiring ----------
+function teamClick(e) {
+  const btn = e.target.closest('button'); if (!btn) return;
+  const id = btn.dataset.id;
+  if (btn.dataset.act === 'plus') act('score', { teamId: id, delta: 1 });
+  if (btn.dataset.act === 'minus') act('score', { teamId: id, delta: -1 });
+  if (btn.dataset.act === 'remove') { const t = team(id); if (t && (t.players.length === 0 || window.confirm(`Remove ${t.name}? Its players will pick a new team.`))) act('removeTeam', { teamId: id }); }
+}
+$('teamEdit').addEventListener('click', teamClick);
+$('miniScores').addEventListener('click', teamClick);
+$('teamEdit').addEventListener('change', (e) => { if (e.target.classList.contains('teamName')) act('rename', { teamId: e.target.dataset.id, name: e.target.value }); });
+$('playlist').addEventListener('change', () => act('playlist', { url: $('playlist').value }));
+$('bStart').onclick = () => act('start');
+$('bArtist').onclick = () => act('artist');
+$('bSong').onclick = () => act('song');
+$('bWrong').onclick = () => act('wrong');
+$('bReopen').onclick = () => act('reopen');
+$('bNext').onclick = () => act('next');
+$('bUnlock').onclick = () => act('unlockAll');
+$('bAddTeam').onclick = () => act('addTeam', { name: 'Team ' + (state.teams.length + 1) });
+$('answerSecs').onchange = () => act('answerSecs', { secs: $('answerSecs').value });
+$('penalty').onchange = () => act('penalty', { on: $('penalty').checked });
+$('bReset').onclick = () => { if (window.confirm('Reset all scores and go back to song 0?')) act('resetScores'); };
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  const map = { a: 'bArtist', s: 'bSong', w: 'bWrong', r: 'bReopen', n: 'bNext' };
+  const id = map[e.key.toLowerCase()];
+  if (id && !$(id).disabled) { e.preventDefault(); $(id).click(); }
+});
+</script>
+</body>
+</html>

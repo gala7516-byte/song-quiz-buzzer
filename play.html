@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0f1020">
+<title>Song Quiz Buzzer</title>
+<link rel="stylesheet" href="css/app.css">
+<style>
+  :root { --bg:#0f1020; --panel:#1a1b33; --line:#2c2e52; --text:#f2f2f7; --muted:#9a9cc0; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); overscroll-behavior:none; }
+  .screen { min-height:100%; padding:20px; display:flex; flex-direction:column; gap:14px; }
+  h1 { margin:8px 0 0; font-size:1.6rem; }
+  input { font:inherit; font-size:1.1rem; padding:14px; border-radius:12px; border:1px solid var(--line); background:#0c0d1c; color:var(--text); width:100%; }
+  .teams { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .teams button { border:3px solid transparent; border-radius:14px; padding:18px 10px; font:inherit; font-weight:700; color:#fff; }
+  .teams button.sel { border-color:#fff; box-shadow:0 0 0 3px rgba(255,255,255,.3); }
+  .go { border:0; border-radius:14px; padding:18px; font:inherit; font-size:1.2rem; font-weight:800; background:#2ec27e; color:#fff; }
+  .go:disabled { opacity:.4; }
+  .muted { color:var(--muted); font-size:.9rem; }
+  #game { display:none; height:100%; padding:14px; flex-direction:column; gap:12px; }
+  #top { display:flex; justify-content:space-between; align-items:center; font-weight:700; }
+  #top a { color:var(--muted); font-weight:500; font-size:.9rem; }
+  #buzz { flex:1; border:0; border-radius:28px; font:inherit; color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center;
+          font-size:3.4rem; font-weight:900; letter-spacing:.04em; touch-action:manipulation; user-select:none; -webkit-user-select:none; transition:transform .05s, filter .2s; padding:20px; }
+  #buzz small { font-size:1.1rem; font-weight:600; letter-spacing:0; margin-top:10px; opacity:.9; }
+  #buzz:active { transform:scale(.97); }
+  #buzz.dim { filter:grayscale(.85) brightness(.55); }
+  #buzz.pulse { animation:pulse .7s infinite alternate; }
+  @keyframes pulse { from { filter:brightness(1); } to { filter:brightness(1.35); } }
+  #scores { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; }
+  #scores span { padding:6px 10px; border-radius:99px; font-size:.85rem; font-weight:700; }
+  #toast { min-height:1.4em; text-align:center; font-weight:700; }
+  /* Hold-up screen: shown on every phone of the team that has the floor */
+  #holdup { position:fixed; inset:0; z-index:20; display:none; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:24px;
+            --c:#e63946; background:var(--c); color:#fff; user-select:none; -webkit-user-select:none; }
+  #holdup.show { display:flex; }
+  #holdup .hu-big { font-size:min(19vw, 22vh); font-weight:900; line-height:1; letter-spacing:.01em; word-break:break-word; text-transform:uppercase; }
+  .cd { font-size:4.5rem; font-weight:900; margin-top:10px; font-variant-numeric:tabular-nums; line-height:1; }
+  #buzz .cd { font-size:2.6rem; }
+  #holdup .hu-sub { font-size:1.3rem; font-weight:700; margin-top:18px; opacity:.95; }
+  #holdup .hu-top { font-size:1.1rem; font-weight:800; letter-spacing:.2em; margin-bottom:14px; text-transform:uppercase; }
+  #holdup.up { animation:flash .8s steps(1) infinite; }
+  @keyframes flash { 0% { background:var(--c); color:#fff; } 50% { background:#fff; color:var(--c); } }
+  #holdup.correct { background:var(--c); animation:pop .5s ease-out; }
+  #holdup.correct .hu-big { font-size:min(24vw, 26vh); }
+  @keyframes pop { 0% { transform:scale(.6); } 70% { transform:scale(1.06); } 100% { transform:scale(1); } }
+  #holdup.wrong { background:#b3261e; animation:shake .5s; }
+  @keyframes shake { 0%,100% { transform:translateX(0); } 20%,60% { transform:translateX(-18px); } 40%,80% { transform:translateX(18px); } }
+  .confetti { position:fixed; top:-20px; font-size:2rem; animation:fall linear forwards; pointer-events:none; z-index:21; }
+  @keyframes fall { to { transform:translateY(110vh) rotate(540deg); } }
+</style>
+</head>
+<body>
+<div class="screen" id="joinScreen">
+  <h1>🎵 Song Quiz Buzzer</h1>
+  <div id="codeRow"><div class="muted">Room code</div><input id="room" maxlength="4" autocapitalize="characters" placeholder="ABCD"></div>
+  <div><div class="muted">Your name</div><input id="name" maxlength="20" placeholder="Name"></div>
+  <div><div class="muted">Pick your team</div><div class="teams" id="teams"><span class="muted">Enter the room code to see teams.</span></div></div>
+  <button class="go" id="joinBtn" disabled>Join game</button>
+  <p class="muted">Keep this screen open with your phone unlocked. Turn the volume up so your team name can be shouted.</p>
+  <p class="muted" id="joinStatus"></p>
+</div>
+
+<div id="holdup"><div class="hu-top"></div><div class="hu-big"></div><div class="hu-sub"></div><div class="cd" id="cdHold"></div></div>
+
+<div id="game">
+  <div id="top"><span id="me"></span><a href="#" id="switchTeam">Change team</a></div>
+  <button id="buzz">…</button>
+  <div id="toast"></div>
+  <div id="scores"></div>
+</div>
+
+<script src="js/peerjs.min.js"></script>
+<script src="js/net.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+let ROOM = (params.get('room') || '').toUpperCase(), PID = null, myTeam = null, myName = '', state = null, client = null;
+const SLOT = params.get('as') || ''; // lets several test players share one browser
+let audioCtx = null, wakeLock = null, chosenTeam = null, checkedMe = false;
+
+function load(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }
+function store(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }
+function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+$('name').value = load('sqb_name') || '';
+if (ROOM) { $('room').value = ROOM; $('codeRow').style.display = 'none'; connect(); }
+$('room').addEventListener('input', () => {
+  const v = $('room').value.toUpperCase().replace(/[^A-Z]/g, '');
+  $('room').value = v;
+  if (v.length === 4 && v !== ROOM) { ROOM = v; connect(); }
+});
+$('name').addEventListener('input', validate);
+
+function connect() {
+  if (client) { location.href = 'play.html?room=' + ROOM + SQNet.localSuffix(); return; } // switch rooms cleanly
+  PID = load('sqb_pid_' + ROOM + SLOT);
+  $('teams').innerHTML = '<span class="muted">Connecting to the game…</span>';
+  client = SQNet.createClient(ROOM, {
+    onStatus: (s) => {
+      const msg = s === 'connected' ? '' : s === 'no-host' ? 'Can’t find that game. Check the code, and that the host screen is open.' : s === 'offline' ? 'No internet connection.' : 'Connecting…';
+      $('joinStatus').textContent = msg;
+      if (myTeam) toast(msg);
+    },
+    onConnect: async () => {
+      const r = await client.request({ t: 'hello', role: 'player', pid: PID });
+      if (r.ok && r.me && !checkedMe && !chosenTeam) {
+        checkedMe = true;
+        if (r.me.teamId && state && state.teams.some((t) => t.id === r.me.teamId)) { myTeam = r.me.teamId; myName = r.me.name; showGame(); }
+      }
+    },
+    onMessage: (m) => {
+      if (m.t === 'state') { state = m.state; onState(); }
+      else if (m.t === 'award') onAward(m);
+    },
+  });
+}
+
+function onState() {
+  if ($('game').style.display !== 'flex') renderTeams();
+  if (myTeam && !state.teams.some((t) => t.id === myTeam)) { myTeam = null; showJoin(); toast('Your team was removed. Pick another.'); }
+  renderGame();
+}
+
+function renderTeams() {
+  if (!state) return;
+  $('teams').innerHTML = state.teams.map((t) => `<button data-id="${t.id}" class="${chosenTeam === t.id ? 'sel' : ''}" style="background:${t.color}">${esc(t.name)}<br><span style="font-weight:500;font-size:.8rem">${t.players.length} player${t.players.length === 1 ? '' : 's'}</span></button>`).join('');
+  validate();
+}
+$('teams').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; chosenTeam = b.dataset.id; renderTeams(); });
+function validate() { $('joinBtn').disabled = !(ROOM && chosenTeam && $('name').value.trim() && state); }
+
+$('joinBtn').onclick = async () => {
+  unlockAudio();
+  myName = $('name').value.trim();
+  store('sqb_name', myName);
+  $('joinBtn').disabled = true;
+  const r = await client.request({ t: 'join', name: myName, teamId: chosenTeam, pid: PID });
+  if (!r.ok) { $('joinStatus').textContent = 'Could not join. Is the host screen still open?'; validate(); return; }
+  PID = r.pid; store('sqb_pid_' + ROOM + SLOT, PID); myTeam = chosenTeam;
+  showGame();
+};
+
+function showGame() { $('joinScreen').style.display = 'none'; $('game').style.display = 'flex'; requestWake(); renderGame(); }
+function showJoin() { $('joinScreen').style.display = ''; $('game').style.display = 'none'; $('codeRow').style.display = 'none'; renderTeams(); }
+$('switchTeam').onclick = (e) => { e.preventDefault(); chosenTeam = myTeam; myTeam = null; showJoin(); };
+
+function unlockAudio() {
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (_) {}
+  try { if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } } catch (_) {}
+}
+function beep(freq, dur) {
+  try { if (!audioCtx) return; const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = 'square'; o.frequency.value = freq; g.gain.value = 0.2; o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + dur); } catch (_) {}
+}
+function speak(text) {
+  try { if (!('speechSynthesis' in window)) return; speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; u.pitch = 1.15; u.volume = 1; speechSynthesis.speak(u); } catch (_) {}
+}
+async function requestWake() {
+  try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && myTeam) requestWake(); });
+
+let toastTimer = null;
+function toast(msg, ms) { $('toast').textContent = msg; clearTimeout(toastTimer); if (ms) toastTimer = setTimeout(() => ($('toast').textContent = ''), ms); }
+
+function renderGame() {
+  if (!state || !myTeam) return;
+  const t = state.teams.find((x) => x.id === myTeam); if (!t) return;
+  $('me').innerHTML = `<span style="color:${t.color}">●</span> ${esc(myName)} · ${esc(t.name)}`;
+  const b = $('buzz'); b.style.background = t.color; b.classList.remove('dim', 'pulse');
+  const out = state.lockedOut.includes(myTeam);
+  if (state.status === 'open' && !out) { b.innerHTML = 'BUZZ!'; }
+  else if (state.status === 'open' && out) { b.classList.add('dim'); b.innerHTML = 'OUT<small>Your team is out for this song</small>'; }
+  else if (state.status === 'answering') {
+    const up = state.teams.find((x) => x.id === state.answeringTeam);
+    if (state.answeringTeam === myTeam) { b.classList.add('pulse'); b.innerHTML = `YOU'RE UP!<small>${esc(state.answeringPlayerName || '')} answers for ${esc(t.name)}</small>`; }
+    else { b.classList.add('dim'); b.innerHTML = `LOCKED<small>${esc(up ? up.name : '')} is answering</small><div class="cd" id="cdBuzz"></div>`; }
+  } else if (state.status === 'idle') { b.classList.add('dim'); b.innerHTML = 'GET READY<small>Waiting for the host to start</small>'; }
+  else { b.classList.add('dim'); b.innerHTML = 'WAIT<small>Host will reopen buzzing</small>'; }
+
+  deadline = state.status === 'answering' && state.answerRemainingMs !== null ? performance.now() + state.answerRemainingMs : 0;
+  if (deadline && state.answerRemainingMs > 0) timeUpPlayed = false;
+  renderHoldup(t);
+  tick();
+  $('scores').innerHTML = state.teams.map((x) => `<span style="background:${x.color}">${esc(x.name)} ${x.score}</span>`).join('');
+}
+
+// ---- Answer countdown ----
+let deadline = 0, timeUpPlayed = false;
+function tick() {
+  const txt = !deadline ? '' : (() => { const left = deadline - performance.now(); return left > 0 ? String(Math.ceil(left / 1000)) : 'TIME!'; })();
+  for (const id of ['cdHold', 'cdBuzz']) { const el = document.getElementById(id); if (el) el.textContent = txt; }
+  if (txt === 'TIME!' && !timeUpPlayed && state && state.answeringTeam === myTeam) { timeUpPlayed = true; beep(220, 0.5); if (navigator.vibrate) navigator.vibrate(300); }
+}
+setInterval(tick, 100);
+
+// ---- Hold-up and celebration screens ----
+let celebrateUntil = 0, celebrateTimer = null;
+function renderHoldup(t) {
+  const h = $('holdup');
+  if (Date.now() < celebrateUntil) return;
+  h.className = '';
+  if (state.status === 'answering' && state.answeringTeam === myTeam) {
+    h.style.setProperty('--c', t.color);
+    h.className = 'show up';
+    h.querySelector('.hu-top').textContent = 'Hold me up!';
+    h.querySelector('.hu-big').textContent = t.name;
+    h.querySelector('.hu-sub').textContent = `${state.answeringPlayerName || ''} is answering`;
+  }
+}
+function onAward(d) {
+  if (!myTeam || d.teamId !== myTeam) return;
+  const t = state && state.teams.find((x) => x.id === myTeam); if (!t) return;
+  const h = $('holdup');
+  h.style.setProperty('--c', t.color);
+  if (d.kind === 'wrong') {
+    h.className = 'show wrong';
+    h.querySelector('.hu-top').textContent = t.name;
+    h.querySelector('.hu-big').textContent = '✗';
+    h.querySelector('.hu-sub').textContent = d.delta < 0 ? 'Wrong · −1 point' : 'Turn over';
+    beep(160, 0.4);
+    if (navigator.vibrate) navigator.vibrate(400);
+    celebrate(2500);
+  } else {
+    h.className = 'show correct';
+    h.querySelector('.hu-top').textContent = t.name;
+    h.querySelector('.hu-big').textContent = '✓ +1';
+    h.querySelector('.hu-sub').textContent = d.kind === 'artist' ? 'Got the artist!' : 'Got the song!';
+    beep(880, 0.12); setTimeout(() => beep(1175, 0.25), 130);
+    if (navigator.vibrate) navigator.vibrate([60, 40, 60, 40, 160]);
+    confetti();
+    celebrate(3500);
+  }
+}
+function celebrate(ms) {
+  celebrateUntil = Date.now() + ms;
+  clearTimeout(celebrateTimer);
+  celebrateTimer = setTimeout(() => { celebrateUntil = 0; renderGame(); }, ms);
+}
+function confetti() {
+  const bits = ['🎉', '🎵', '⭐', '🎶', '✨'];
+  for (let i = 0; i < 24; i++) {
+    const s = document.createElement('div');
+    s.className = 'confetti'; s.textContent = bits[i % bits.length];
+    s.style.left = Math.random() * 100 + 'vw';
+    s.style.animationDuration = 1.6 + Math.random() * 1.6 + 's';
+    s.style.animationDelay = Math.random() * 0.4 + 's';
+    document.body.appendChild(s);
+    setTimeout(() => s.remove(), 3800);
+  }
+}
+
+// pointerdown fires faster than click on phones
+$('buzz').addEventListener('pointerdown', async (e) => {
+  e.preventDefault();
+  if (!state || state.status !== 'open' || state.lockedOut.includes(myTeam)) return;
+  unlockAudio();
+  beep(440, 0.12);
+  if (navigator.vibrate) navigator.vibrate(40);
+  const r = await client.request({ t: 'buzz', pid: PID });
+  if (r.won) {
+    beep(660, 0.3);
+    if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+    speak(r.team + '!');
+  } else if (r.reason === 'beaten') {
+    toast(`Beaten by ${r.behindMs < 1000 ? r.behindMs + ' ms' : (r.behindMs / 1000).toFixed(2) + ' s'} 😩`, 4000);
+  } else if (r.reason === 'teammate-answering') {
+    toast('Your teammate got there first!', 3000);
+  } else if (r.reason === 'unknown-player') {
+    toast('The host restarted the game. Rejoin your team.', 4000); myTeam = null; PID = null; showJoin();
+  }
+});
+</script>
+</body>
+</html>
