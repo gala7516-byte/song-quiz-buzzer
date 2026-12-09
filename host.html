@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="theme-color" content="#0f1020">
 <title>Song Quiz Buzzer · Host</title>
-<link rel="stylesheet" href="css/app.css?v=3">
+<link rel="stylesheet" href="css/app.css?v=4">
 <style>
   .wrap { max-width:1400px; margin:0 auto; padding:20px; display:grid; gap:20px; grid-template-columns: 1fr 400px; }
   .col { display:grid; gap:20px; align-content:start; }
@@ -87,7 +87,7 @@
         <button class="big good full" id="bStart">Start game</button>
         <button class="good" id="bArtist">Artist ✓ +1</button>
         <button class="good" id="bSong">Song ✓ +1</button>
-        <button class="bad full" id="bWrong">Wrong: lock them out</button>
+        <button class="bad full" id="bWrong">Wrong: lock out + resume ▶</button>
         <button class="warn full big" id="bReopen">Reopen buzzing ▶</button>
         <button class="full big" id="bNext">Next song ⏭</button>
         <button class="small full" id="bUnlock">Unlock all teams for this song</button>
@@ -144,11 +144,11 @@
   </div>
 </div>
 
-<script src="js/mqtt.min.js?v=3"></script>
-<script src="js/qrcode.js?v=3"></script>
-<script src="js/net.js?v=3"></script>
-<script src="js/game.js?v=3"></script>
-<script src="js/spotify.js?v=3"></script>
+<script src="js/mqtt.min.js?v=4"></script>
+<script src="js/qrcode.js?v=4"></script>
+<script src="js/net.js?v=4"></script>
+<script src="js/game.js?v=4"></script>
+<script src="js/spotify.js?v=4"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -305,11 +305,13 @@ let lastCue = null, deadline = 0, timesUpPlayed = false;
 function cueInfo(s) {
   if (s.musicAuto) {
     if (s.status === 'idle') return ['', '🎵 Spotify connected', 'Start game plays your playlist automatically.'];
+    if (s.status === 'solved') return ['play', '▶ Music playing', 'Solved. Tap Next song when ready'];
     if (s.status === 'answering' || s.status === 'closed') return ['pause', '⏸ Music paused', 'Spotify was paused automatically'];
     if (s.musicCue === 'next') return ['next', '⏭ Next song playing', 'Skipped automatically'];
     return ['play', '▶ Music playing', 'Buzzers are open'];
   }
   if (s.status === 'idle') return ['', 'Get the music ready', 'Open your playlist in Spotify, paused on the first song. Then tap Start game.'];
+  if (s.status === 'solved') return ['play', '▶ PLAY the music', 'Solved! Let it play, then tap Next song'];
   if (s.status === 'answering' || s.status === 'closed') return ['pause', '⏸ PAUSE the music', s.status === 'answering' ? 'Someone buzzed in' : 'Tap Reopen when you’re ready, then play'];
   if (s.musicCue === 'next') return ['next', '⏭ SKIP to the next song', 'Then make sure it’s playing'];
   return ['play', '▶ PLAY the music', 'Buzzers are open'];
@@ -325,6 +327,8 @@ function render() {
   else if (s.status === 'open') { b.style.background = '#1f7a4d'; b.innerHTML = `BUZZERS OPEN<small>Song ${s.song}${s.lockedOut.length ? ' · out: ' + s.lockedOut.map((id) => esc(team(id)?.name || '')).join(', ') : ''}</small>`; }
   else if (s.status === 'answering') { const t = team(s.answeringTeam); b.style.background = t ? t.color : '#555';
     b.innerHTML = `${esc(t ? t.name : '')}<small>${esc(s.answeringPlayerName || '')} is answering</small>` + (s.answerRemainingMs !== null ? '<div id="timer"></div><div id="timebar"><div></div></div>' : ''); }
+  else if (s.status === 'solved') { b.style.background = '#7a5af8'; const who = (id) => esc(team(id)?.name || '');
+    b.innerHTML = `🎉 SOLVED<small>Artist: ${who(s.claimed.artist)} · Song: ${who(s.claimed.song)}</small>`; }
   else { b.style.background = '#5a2330'; b.innerHTML = `Buzzers closed<small>Host will reopen</small>`; }
 
   // Music cue
@@ -368,14 +372,14 @@ function render() {
   $('bArtist').disabled = !answering || !!s.claimed.artist;
   $('bSong').disabled = !answering || !!s.claimed.song;
   $('bWrong').disabled = !answering;
-  $('bReopen').disabled = s.status === 'open' || s.status === 'idle';
+  $('bReopen').disabled = s.status === 'open' || s.status === 'idle' || s.status === 'solved';
   $('bNext').disabled = s.status === 'idle';
   $('bUnlock').disabled = !s.lockedOut.length;
   $('penalty').checked = s.penalty;
   $('answerSecs').value = String(s.answerSecs);
   const both = s.claimed.artist && s.claimed.song;
-  $('hint').textContent = both ? 'Artist and song both claimed. Tap Next song.' :
-    answering ? 'Score what they got right, or tap Wrong to lock them out.' :
+  $('hint').textContent = s.status === 'solved' ? 'Both answered. The music is back on; tap Next song when you’re ready.' :
+    answering ? (s.claimed.artist || s.claimed.song ? 'Score the other part if they get it, or tap Wrong to lock them out and resume the music.' : 'Tap Artist and/or Song for what they got right. Wrong locks them out and resumes the music.') :
     s.status === 'closed' ? 'Announce it, tap Reopen, then start the music.' :
     s.status === 'open' ? 'Waiting for a buzz. Artist, Song and Wrong light up once a player buzzes in from their phone.' :
     'Tap Start game to open the buzzers. The other buttons light up once a player buzzes in.';

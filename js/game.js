@@ -17,7 +17,7 @@
       teams: DEFAULT_TEAMS.map((name, i) => ({ id: 't' + (i + 1), name, color: COLORS[i], score: 0 })),
       nextTeamNum: DEFAULT_TEAMS.length + 1,
       players: {}, // pid -> { name, teamId }
-      status: 'idle', // idle | open | answering | closed
+      status: 'idle', // idle | open | answering | closed | solved
       song: 0,
       answeringTeam: null,
       answeringPlayer: null,
@@ -123,7 +123,7 @@
       case 'start':
         this.resetSong(); if (s.song === 0) s.song = 1; this.open(); s.musicCue = 'play'; break;
       case 'reopen':
-        if (s.status === 'answering') this.action({ action: 'wrong' });
+        if (s.status === 'answering') { this.action({ action: 'wrong' }); return { ok: true }; }
         this.open(); s.musicCue = 'play'; break;
       case 'artist':
       case 'song': {
@@ -132,6 +132,10 @@
         this.team(s.answeringTeam).score += 1;
         s.turnClaims += 1;
         this.emit('award', { teamId: s.answeringTeam, kind: a, delta: 1 });
+        if (s.claimed.artist && s.claimed.song) {
+          // Both parts answered: music back on to fill the gap, buzzers stay closed until Next song
+          s.status = 'solved'; s.answeringTeam = null; s.answeringPlayer = null; s.musicCue = 'play';
+        }
         break;
       }
       case 'wrong': {
@@ -140,7 +144,8 @@
         if (penalized) this.team(s.answeringTeam).score -= 1;
         this.emit('award', { teamId: s.answeringTeam, kind: 'wrong', delta: penalized ? -1 : 0 });
         if (!s.lockedOut.includes(s.answeringTeam)) s.lockedOut.push(s.answeringTeam);
-        s.status = 'closed'; s.answeringTeam = null; s.answeringPlayer = null;
+        // Lock them out, then straight back to the music with buzzers open for everyone else
+        this.open(); s.musicCue = 'play';
         break;
       }
       case 'next':

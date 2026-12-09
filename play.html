@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0f1020">
 <title>Song Quiz Buzzer</title>
-<link rel="stylesheet" href="css/app.css?v=3">
+<link rel="stylesheet" href="css/app.css?v=4">
 <style>
   :root { --bg:#0f1020; --panel:#1a1b33; --line:#2c2e52; --text:#f2f2f7; --muted:#9a9cc0; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -74,8 +74,8 @@
   <div id="scores"></div>
 </div>
 
-<script src="js/mqtt.min.js?v=3"></script>
-<script src="js/net.js?v=3"></script>
+<script src="js/mqtt.min.js?v=4"></script>
+<script src="js/net.js?v=4"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -182,6 +182,7 @@ function renderGame() {
     if (state.answeringTeam === myTeam) { b.classList.add('pulse'); b.innerHTML = `YOU'RE UP!<small>${esc(state.answeringPlayerName || '')} answers for ${esc(t.name)}</small>`; }
     else { b.classList.add('dim'); b.innerHTML = `LOCKED<small>${esc(up ? up.name : '')} is answering</small><div class="cd" id="cdBuzz"></div>`; }
   } else if (state.status === 'idle') { b.classList.add('dim'); b.innerHTML = 'GET READY<small>Waiting for the host to start</small>'; }
+  else if (state.status === 'solved') { b.classList.add('dim'); b.innerHTML = 'SOLVED 🎉<small>Next song coming up</small>'; }
   else { b.classList.add('dim'); b.innerHTML = 'WAIT<small>Host will reopen buzzing</small>'; }
 
   deadline = state.status === 'answering' && state.answerRemainingMs !== null ? performance.now() + state.answerRemainingMs : 0;

@@ -19,9 +19,10 @@ Phones become game-show buzzers for a living-room song quiz. The first team to b
 - First buzz wins the floor. Everyone else is locked out and sees who is answering.
 - A countdown (default 5 s) shows on the TV and phones. At zero it shows TIME!; the host decides if the answer counted.
 - **Artist ✓** and **Song ✓** are worth 1 point each.
-- **Wrong** locks that team out for the rest of the song. If they got nothing right, they lose 1 point (can be turned off).
-- **Reopen** lets the remaining teams buzz again. **Unlock all teams** reopens the song to everyone if all are stumped.
-- **Next song** clears lockouts and opens buzzers.
+- **Wrong** locks that team out for the rest of the song, then the music resumes and everyone else can buzz again. If they got nothing right, they lose 1 point (can be turned off).
+- When **both** artist and song are claimed, the music resumes to fill the gap and buzzers stay closed.
+- **Next song** skips ahead, clears lockouts and opens buzzers for everyone.
+- **Unlock all teams** reopens the song to everyone if all are stumped. **Reopen** is a manual override.
 
 Host keyboard shortcuts on the TV screen: A artist, S song, W wrong, R reopen, N next.
 
