@@ -42,7 +42,11 @@
     this.emit = emit || function () {};
   }
 
-  Game.prototype.team = function (id) { return this.s.teams.find((t) => t.id === id); };
+  Game.prototype.team = function (id) {
+    const t = this.s.teams.find((x) => x.id === id);
+    if (t && !t.stats) t.stats = { artist: 0, song: 0, wrong: 0 };
+    return t;
+  };
 
   Game.prototype.publicState = function () {
     const s = this.s;
@@ -52,7 +56,7 @@
       code: s.code, title: s.title, playlist: s.playlist, status: s.status, song: s.song, penalty: s.penalty,
       answerSecs: s.answerSecs,
       answerRemainingMs: s.status === 'answering' && s.answerSecs ? Math.max(0, s.deadline - Date.now()) : null,
-      teams: s.teams.map((t) => ({ ...t, players: byTeam[t.id] || [] })),
+      teams: s.teams.map((t) => ({ ...t, stats: t.stats || { artist: 0, song: 0, wrong: 0 }, players: byTeam[t.id] || [] })),
       answeringTeam: s.answeringTeam,
       answeringPlayerName: s.answeringPlayer ? (s.players[s.answeringPlayer] || {}).name : null,
       lockedOut: s.lockedOut.slice(),
@@ -132,6 +136,7 @@
         if (s.status !== 'answering' || s.claimed[a]) return { ok: false, reason: 'not-available' };
         s.claimed[a] = s.answeringTeam;
         this.team(s.answeringTeam).score += 1;
+        this.team(s.answeringTeam).stats[a] += 1;
         s.turnClaims += 1;
         this.emit('award', { teamId: s.answeringTeam, kind: a, delta: 1 });
         if (s.claimed.artist && s.claimed.song) {
@@ -144,6 +149,7 @@
         if (s.status !== 'answering') return { ok: false, reason: 'no-one-answering' };
         const penalized = s.penalty && s.turnClaims === 0;
         if (penalized) this.team(s.answeringTeam).score -= 1;
+        this.team(s.answeringTeam).stats.wrong += 1;
         this.emit('award', { teamId: s.answeringTeam, kind: 'wrong', delta: penalized ? -1 : 0 });
         if (!s.lockedOut.includes(s.answeringTeam)) s.lockedOut.push(s.answeringTeam);
         // Lock them out, then straight back to the music with buzzers open for everyone else
@@ -181,7 +187,7 @@
       case 'playlist': s.playlist = String(b.url || '').trim().slice(0, 300); break;
       case 'title': s.title = String(b.title || '').trim().slice(0, 40) || 'Song Quiz'; break;
       case 'resetScores':
-        for (const x of s.teams) x.score = 0;
+        for (const x of s.teams) { x.score = 0; x.stats = { artist: 0, song: 0, wrong: 0 }; }
         s.song = 0; this.resetSong(); s.status = 'idle'; s.answeringTeam = null; s.answeringPlayer = null; s.musicCue = 'none';
         break;
       default: return { ok: false, reason: 'unknown-action' };

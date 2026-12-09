@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="theme-color" content="#0f1020">
 <title>Song Quiz Buzzer · Host</title>
-<link rel="stylesheet" href="css/app.css?v=5">
+<link rel="stylesheet" href="css/app.css?v=6">
 <style>
   .wrap { max-width:1400px; margin:0 auto; padding:20px; display:grid; gap:20px; grid-template-columns: 1fr 400px; }
   .col { display:grid; gap:20px; align-content:start; }
@@ -17,18 +17,28 @@
   #timebar { height:10px; background:rgba(255,255,255,.25); border-radius:99px; margin:12px auto 0; width:60%; overflow:hidden; }
   #timebar div { height:100%; background:#fff; border-radius:99px; }
   .reveal { display:flex; gap:18px; align-items:center; justify-content:center; margin-top:14px; text-align:left; animation:revealIn .6s ease-out; }
-  .reveal img { width:180px; height:180px; border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.45); object-fit:cover; }
-  .reveal .rt { font-size:1.9rem; font-weight:900; line-height:1.1; }
-  .reveal .ra { font-size:1.2rem; font-weight:600; opacity:.9; margin-top:6px; }
+  .reveal img { width:min(340px, 30vw); height:min(340px, 30vw); border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.45); object-fit:cover; }
+  .reveal .rt { font-size:2.6rem; font-weight:900; line-height:1.1; }
+  .reveal .ra { font-size:1.6rem; font-weight:600; opacity:.9; margin-top:6px; }
   .reveal .rb { font-size:.95rem; opacity:.75; margin-top:4px; }
   @keyframes revealIn { from { transform:scale(.7) rotate(-4deg); opacity:0; } to { transform:none; opacity:1; } }
-  body.remote .reveal img { width:110px; height:110px; } body.remote .reveal .rt { font-size:1.3rem; }
+  body.remote .reveal img { width:150px; height:150px; } body.remote .reveal .rt { font-size:1.3rem; }
   #cue { border-radius:16px; padding:16px 18px; font-size:1.5rem; font-weight:800; text-align:center; background:#2c2e52; }
   #cue small { display:block; font-size:.9rem; font-weight:500; opacity:.85; margin-top:4px; }
   #cue.play { background:#1f7a4d; } #cue.pause { background:#b3261e; } #cue.next { background:#7a5af8; }
   #cue.fresh { animation:cueflash .45s steps(1) 6; }
   @keyframes cueflash { 50% { filter:brightness(1.7); } }
-  #scores { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:14px; }
+  #scores { display:grid; gap:10px; }
+  .lb { display:grid; grid-template-columns:56px 1fr auto auto; align-items:center; gap:16px; border-radius:16px; padding:12px 18px; position:relative; border:3px solid transparent; transition:transform .3s; }
+  .lb .rank { font-size:1.9rem; font-weight:900; text-align:center; }
+  .lb .name { font-weight:800; font-size:1.35rem; }
+  .lb .players { font-size:.85rem; opacity:.85; }
+  .lb .stats { display:flex; gap:12px; font-weight:700; font-size:1rem; background:rgba(0,0,0,.22); padding:6px 12px; border-radius:99px; white-space:nowrap; }
+  .lb .score { font-size:2.8rem; font-weight:900; min-width:2ch; text-align:right; line-height:1; }
+  .lb.out { opacity:.45; } .lb.up { border-color:#fff; box-shadow:0 0 0 4px rgba(255,255,255,.25); }
+  .lb.lead .rank { font-size:2.2rem; }
+  .lb .tag { position:absolute; top:-10px; right:16px; font-size:.75rem; font-weight:800; background:#111; padding:3px 9px; border-radius:99px; }
+  .lbhead { display:grid; grid-template-columns:56px 1fr auto auto; gap:16px; padding:0 18px; font-size:.8rem; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
   .team { border-radius:16px; padding:16px; position:relative; border:3px solid transparent; }
   .team .name { font-weight:700; font-size:1.15rem; }
   .team .score { font-size:3rem; font-weight:800; line-height:1.1; }
@@ -76,7 +86,7 @@
   <div class="col">
     <div id="banner">Waiting to start<small>Players: scan the code to join</small></div>
     <div id="cue">Getting ready</div>
-    <div class="panel tv-only"><h2>Scoreboard</h2><div id="scores"></div></div>
+    <div class="panel tv-only"><h2>Leaderboard</h2><div id="scores"></div></div>
   </div>
 
   <div class="col">
@@ -106,7 +116,12 @@
 
     <div class="panel remote-only"><h2>Scores</h2><div id="miniScores"></div></div>
 
-    <div class="panel tv-only">
+    <div class="panel tv-only" id="remoteDone" style="display:none">
+      <h2>Host remote</h2>
+      <div class="row"><span>✅ Your phone is connected as the host remote.</span></div>
+      <button class="small" id="bShowRemote">Show host code again</button>
+    </div>
+    <div class="panel tv-only" id="remotePanel">
       <h2>Host: scan with your phone</h2>
       <div class="row" style="align-items:flex-start; gap:14px;">
         <div class="qrbox" id="remoteQr"></div>
@@ -152,11 +167,11 @@
   </div>
 </div>
 
-<script src="js/mqtt.min.js?v=5"></script>
-<script src="js/qrcode.js?v=5"></script>
-<script src="js/net.js?v=5"></script>
-<script src="js/game.js?v=5"></script>
-<script src="js/spotify.js?v=5"></script>
+<script src="js/mqtt.min.js?v=6"></script>
+<script src="js/qrcode.js?v=6"></script>
+<script src="js/net.js?v=6"></script>
+<script src="js/game.js?v=6"></script>
+<script src="js/spotify.js?v=6"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -241,6 +256,7 @@ function startTV(saved) {
   onGameEvent('state');
 }
 
+function remoteJoined() { $('remotePanel').style.display = 'none'; $('remoteDone').style.display = ''; }
 function persist() { store(SAVE_KEY, JSON.stringify(game.s)); }
 
 function pubState() { return { ...game.publicState(), musicAuto: SQSpotify.isConnected() }; }
@@ -265,7 +281,7 @@ function onClientMessage(cid, m) {
   switch (m.t) {
     case 'hello':
       net.send(cid, { t: 'state', state: pubState() });
-      if (m.role === 'remote') reply({ ok: m.key === game.s.hostKey });
+      if (m.role === 'remote') { const ok = m.key === game.s.hostKey; reply({ ok }); if (ok) remoteJoined(); }
       else reply({ ok: true, me: m.pid ? game.me(m.pid) : null });
       break;
     case 'join': reply({ ok: true, pid: game.join(m.pid, m.name, m.teamId) }); break;
@@ -362,16 +378,23 @@ function render() {
   if (deadline && s.answerRemainingMs > 0) timesUpPlayed = false;
   tick();
 
-  // Scoreboard (TV)
-  $('scores').innerHTML = s.teams.map((t) => {
+  // Leaderboard (TV)
+  const ranked = [...s.teams].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  let lastScore = null, rank = 0;
+  $('scores').innerHTML = `<div class="lbhead"><span>#</span><span>Team</span><span>🎤 Artist · 🎵 Song · ✗ Wrong</span><span>Pts</span></div>` + ranked.map((t, i) => {
+    if (t.score !== lastScore) { rank = i + 1; lastScore = t.score; }
     const out = s.lockedOut.includes(t.id), up = s.answeringTeam === t.id;
     const tags = [];
     if (s.claimed.artist === t.id) tags.push('artist');
     if (s.claimed.song === t.id) tags.push('song');
-    return `<div class="team ${out ? 'out' : ''} ${up ? 'up' : ''}" style="background:${t.color}">
-      ${up ? '<span class="tag">ANSWERING</span>' : out ? '<span class="tag">OUT</span>' : tags.length ? `<span class="tag">${tags.join(' + ')} ✓</span>` : ''}
-      <div class="name">${esc(t.name)}</div><div class="score">${t.score}</div>
-      <div class="players">${t.players.map(esc).join(', ') || '&nbsp;'}</div></div>`;
+    const st = t.stats || { artist: 0, song: 0, wrong: 0 };
+    const medal = rank === 1 && t.score > 0 ? '👑' : rank;
+    return `<div class="lb ${out ? 'out' : ''} ${up ? 'up' : ''} ${rank === 1 ? 'lead' : ''}" style="background:${t.color}">
+      ${up ? '<span class="tag">ANSWERING</span>' : out ? '<span class="tag">OUT THIS SONG</span>' : tags.length ? `<span class="tag">${tags.join(' + ')} ✓</span>` : ''}
+      <div class="rank">${medal}</div>
+      <div><div class="name">${esc(t.name)}</div><div class="players">${t.players.map(esc).join(', ') || '&nbsp;'}</div></div>
+      <div class="stats"><span>🎤 ${st.artist}</span><span>🎵 ${st.song}</span><span>✗ ${st.wrong}</span></div>
+      <div class="score">${t.score}</div></div>`;
   }).join('');
 
   // Mini scores (remote)
@@ -521,6 +544,7 @@ $('bReopen').onclick = () => act('reopen');
 $('bNext').onclick = () => act('next');
 $('bUnlock').onclick = () => act('unlockAll');
 $('bReveal').onclick = () => act('reveal');
+$('bShowRemote').onclick = () => { $('remotePanel').style.display = ''; $('remoteDone').style.display = 'none'; };
 $('bAddTeam').onclick = () => act('addTeam', { name: 'Team ' + (state.teams.length + 1) });
 $('answerSecs').onchange = () => act('answerSecs', { secs: $('answerSecs').value });
 $('penalty').onchange = () => act('penalty', { on: $('penalty').checked });

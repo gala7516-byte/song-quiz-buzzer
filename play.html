@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0f1020">
 <title>Song Quiz Buzzer</title>
-<link rel="stylesheet" href="css/app.css?v=5">
+<link rel="stylesheet" href="css/app.css?v=6">
 <style>
   :root { --bg:#0f1020; --panel:#1a1b33; --line:#2c2e52; --text:#f2f2f7; --muted:#9a9cc0; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -33,7 +33,7 @@
   @keyframes pulse { from { filter:brightness(1); } to { filter:brightness(1.35); } }
   #scores { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; }
   #scores span { padding:6px 10px; border-radius:99px; font-size:.85rem; font-weight:700; }
-  #buzz img.art { width:min(60vw, 260px); height:min(60vw, 260px); border-radius:14px; margin-top:14px; box-shadow:0 8px 24px rgba(0,0,0,.5); object-fit:cover; }
+  #buzz img.art { width:min(78vw, 46vh); height:min(78vw, 46vh); border-radius:14px; margin-top:14px; box-shadow:0 8px 24px rgba(0,0,0,.5); object-fit:cover; }
   #buzz .rt { font-size:1.5rem; font-weight:900; margin-top:10px; letter-spacing:0; }
   #buzz .ra { font-size:1.05rem; font-weight:600; letter-spacing:0; opacity:.9; }
   #toast { min-height:1.4em; text-align:center; font-weight:700; }
@@ -77,8 +77,8 @@
   <div id="scores"></div>
 </div>
 
-<script src="js/mqtt.min.js?v=5"></script>
-<script src="js/net.js?v=5"></script>
+<script src="js/mqtt.min.js?v=6"></script>
+<script src="js/net.js?v=6"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -196,7 +196,7 @@ function renderGame() {
   if (deadline && state.answerRemainingMs > 0) timeUpPlayed = false;
   renderHoldup(t);
   tick();
-  $('scores').innerHTML = state.teams.map((x) => `<span style="background:${x.color}">${esc(x.name)} ${x.score}</span>`).join('');
+  $('scores').innerHTML = [...state.teams].sort((a, c) => c.score - a.score).map((x, i) => `<span style="background:${x.color}${x.id === myTeam ? ';outline:2px solid #fff' : ''}">${i === 0 && x.score > 0 ? '👑 ' : ''}${esc(x.name)} ${x.score}</span>`).join('');
 }
 
 // ---- Answer countdown ----
