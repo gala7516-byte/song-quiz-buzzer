@@ -444,8 +444,8 @@ async function spRun(fn, label) {
   catch (e) { spStatus(e.message, true); }
 }
 function musicSync(prev, cur) {
-  if (IS_REMOTE || !SQSpotify.isConnected() || !cur) return;
-  const p = prev || {};
+  if (IS_REMOTE || !SQSpotify.isConnected() || !cur || !prev) return; // never act on the first state after (re)loading
+  const p = prev;
   if (cur.status === 'idle') { playlistStarted = false; return; }
   if (cur.musicCue === 'pause' && p.musicCue !== 'pause') return spRun(() => SQSpotify.pause());
   if (cur.musicCue === 'play' && p.musicCue !== 'play') {

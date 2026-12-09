@@ -8,7 +8,9 @@
 
   function load() { try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch (_) { return {}; } }
   function save(d) { try { localStorage.setItem(LS, JSON.stringify(d)); } catch (_) {} }
+  const DEFAULT_CLIENT_ID = '6a308138e76745cdb29fe1c2c5058066'; // Mehul's Spotify app (Client IDs are not secret)
   let cfg = load(); // { clientId, access, refresh, expires, deviceId, deviceName, shuffle }
+  if (!cfg.clientId) cfg.clientId = DEFAULT_CLIENT_ID;
 
   function redirectUri() { return location.origin + location.pathname; }
 
