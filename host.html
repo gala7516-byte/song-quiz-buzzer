@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="theme-color" content="#0f1020">
 <title>Song Quiz Buzzer · Host</title>
-<link rel="stylesheet" href="css/app.css?v=8">
+<link rel="stylesheet" href="css/app.css?v=9">
 <style>
   .wrap { max-width:1400px; margin:0 auto; padding:20px; display:grid; gap:20px; grid-template-columns: 1fr 400px; }
   .col { display:grid; gap:20px; align-content:start; }
@@ -23,6 +23,18 @@
   .reveal .rb { font-size:.95rem; opacity:.75; margin-top:4px; }
   @keyframes revealIn { from { transform:scale(.7) rotate(-4deg); opacity:0; } to { transform:none; opacity:1; } }
   body.remote .reveal img { width:150px; height:150px; } body.remote .reveal .rt { font-size:1.3rem; }
+  #setup { background:var(--panel); border:2px solid #7a5af8; border-radius:18px; padding:18px 20px; }
+  #setup h2 { color:#fff; font-size:1.15rem; letter-spacing:.04em; margin-bottom:4px; }
+  #setup .sub { color:var(--muted); font-size:.9rem; margin-bottom:12px; }
+  .step { display:grid; grid-template-columns:40px 1fr auto; gap:14px; align-items:center; padding:10px 12px; border-radius:12px; margin-bottom:6px; transition:opacity .3s, background .3s; }
+  .step .n { width:34px; height:34px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:900; background:#2c2e52; color:#fff; }
+  .step .t { font-weight:800; font-size:1.05rem; } .step .d { color:var(--muted); font-size:.88rem; margin-top:2px; }
+  .step.done { opacity:.5; } .step.done .n { background:var(--good); }
+  .step.now { background:#262850; box-shadow:inset 0 0 0 2px #7a5af8; } .step.now .n { background:#7a5af8; }
+  .step.skip { opacity:.4; } .step.skip .n { background:#444; }
+  .step .act { display:flex; gap:6px; }
+  .flash { animation:flashpanel 1.2s ease-out 2; }
+  @keyframes flashpanel { 0% { box-shadow:0 0 0 0 rgba(122,90,248,.9); } 100% { box-shadow:0 0 0 18px rgba(122,90,248,0); } }
   #cue { border-radius:16px; padding:16px 18px; font-size:1.5rem; font-weight:800; text-align:center; background:#2c2e52; }
   #cue small { display:block; font-size:.9rem; font-weight:500; opacity:.85; margin-top:4px; }
   #cue.play { background:#1f7a4d; } #cue.pause { background:#b3261e; } #cue.next { background:#7a5af8; }
@@ -95,13 +107,18 @@
 
 <div class="wrap">
   <div class="col">
+    <div id="setup" class="tv-only" style="display:none">
+      <h2>Set up in a few steps</h2>
+      <div class="sub">Do these in order. Each step ticks itself off, and this box goes away when the game starts.</div>
+      <div id="steps"></div>
+    </div>
     <div id="banner">Waiting to start<small>Players: scan the code to join</small></div>
     <div id="cue">Getting ready</div>
     <div class="panel tv-only"><h2>Leaderboard</h2><div id="scores"></div></div>
   </div>
 
   <div class="col">
-    <div class="panel tv-only">
+    <div class="panel tv-only" id="joinPanel">
       <h2>Players: scan to join</h2>
       <div id="join">
         <div class="qrbox" id="joinQr"></div>
@@ -161,7 +178,7 @@
       <div class="muted" id="spStatus"></div>
     </div>
 
-    <div class="panel">
+    <div class="panel" id="gameSetup">
       <h2>Game setup</h2>
       <div class="muted">Spotify playlist link (optional)</div>
       <div class="row"><input type="text" id="playlist" placeholder="https://open.spotify.com/playlist/…"></div>
@@ -178,11 +195,11 @@
   </div>
 </div>
 
-<script src="js/mqtt.min.js?v=8"></script>
-<script src="js/qrcode.js?v=8"></script>
-<script src="js/net.js?v=8"></script>
-<script src="js/game.js?v=8"></script>
-<script src="js/spotify.js?v=8"></script>
+<script src="js/mqtt.min.js?v=9"></script>
+<script src="js/qrcode.js?v=9"></script>
+<script src="js/net.js?v=9"></script>
+<script src="js/game.js?v=9"></script>
+<script src="js/spotify.js?v=9"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -267,7 +284,40 @@ function startTV(saved) {
   onGameEvent('state');
 }
 
-function remoteJoined() { $('remotePanel').style.display = 'none'; $('remoteDone').style.display = ''; }
+let remoteConnected = false, spDevicesSeen = [];
+function remoteJoined() { remoteConnected = true; $('remotePanel').style.display = 'none'; $('remoteDone').style.display = ''; if (state) render(); }
+function skipSpotify() { try { return localStorage.getItem('sqb_skip_spotify') === '1'; } catch (_) { return false; } }
+function goTo(id) {
+  const el = $(id); if (!el) return;
+  if (id === 'remotePanel') { el.style.display = ''; $('remoteDone').style.display = 'none'; }
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  const input = el.querySelector('input[type=text]:not([readonly])'); if (input && !input.value) setTimeout(() => input.focus(), 400);
+}
+function renderSetup(s) {
+  const box = $('setup');
+  if (IS_REMOTE || s.status !== 'idle') { box.style.display = 'none'; return; }
+  box.style.display = '';
+  const spOn = SQSpotify.isConnected(), skip = skipSpotify() && !spOn;
+  const deviceOk = spOn && (SQSpotify.deviceId() || spDevicesSeen.some((d) => d.is_active));
+  const steps = [
+    { t: 'Connect Spotify', d: spOn ? 'Connected. Music will pause and play by itself.' : skip ? 'Skipped. You’ll pause and play the music by hand.' : 'Optional: lets the game control your music. Approve on Spotify’s page, then tap Resume game.',
+      done: spOn, skip, go: 'spPanel', extra: !spOn && !skip ? '<button class="small" data-skip="1">Skip</button>' : spOn ? '' : '<button class="small" data-unskip="1">Use Spotify</button>' },
+    { t: 'Pick the speaker', d: deviceOk ? 'Spotify device ready.' : 'Open Spotify on the device that plays through your speaker, play any song for a second, then tap ↻ and choose it.',
+      done: deviceOk, skip: !spOn, go: 'spPanel' },
+    { t: 'Add your playlist', d: s.playlist ? 'Playlist added.' : 'Paste a Spotify playlist link under Game setup. Then try Test: play playlist and Pause.',
+      done: !!s.playlist, skip: !spOn && !s.playlist, go: 'gameSetup' },
+    { t: 'Host: scan with your phone', d: remoteConnected ? 'Your phone is the host remote.' : 'Scan the small host QR code. Your phone gets all the buttons. Keep it to yourself.',
+      done: remoteConnected, go: 'remotePanel', extra: remoteConnected ? '' : '<button class="small" data-noremote="1">Host from this screen</button>' },
+    { t: 'Players join', d: s.playerCount ? `${s.playerCount} player${s.playerCount === 1 ? '' : 's'} in. Wait for everyone, then start.` : 'Everyone scans the big player QR code (or types the room code) and picks a team.',
+      done: s.playerCount > 0, go: 'joinPanel' },
+    { t: 'Start the game', d: 'Tap Start game on your phone or here. The first song plays and buzzers open.', done: false, go: 'bStart' },
+  ];
+  const now = steps.findIndex((x) => !x.done && !x.skip);
+  $('steps').innerHTML = steps.map((x, i) => `<div class="step ${x.done ? 'done' : x.skip ? 'skip' : i === now ? 'now' : ''}">
+    <div class="n">${x.done ? '✓' : i + 1}</div><div><div class="t">${x.t}</div><div class="d">${x.d}</div></div>
+    <div class="act">${x.extra || ''}${!x.done && !x.skip ? `<button class="small" data-go="${x.go}">Show me</button>` : ''}</div></div>`).join('');
+}
 function persist() { store(SAVE_KEY, JSON.stringify(game.s)); }
 
 function pubState() { return { ...game.publicState(), musicAuto: SQSpotify.isConnected() }; }
@@ -371,6 +421,8 @@ function render() {
     b.insertAdjacentHTML('beforeend', `<div class="reveal">${r.art ? `<img src="${esc(r.art)}" alt="">` : ''}<div>
       <div class="rt">${esc(r.title)}</div><div class="ra">${esc(r.artist)}</div><div class="rb">${esc(r.album)}${r.year ? ' · ' + esc(r.year) : ''}</div></div></div>`);
   }
+
+  renderSetup(s);
 
   // Music cue
   const [cls, big, small] = cueInfo(s);
@@ -510,6 +562,7 @@ function setupSpotifyUI() {
 async function loadDevices() {
   try {
     const list = await SQSpotify.devices();
+    spDevicesSeen = list; if (state) renderSetup(state);
     const cur = SQSpotify.deviceId();
     $('spDevice').innerHTML = '<option value="">Whatever is active</option>' + list.map((d) =>
       `<option value="${esc(d.id)}" ${d.id === cur ? 'selected' : ''}>${esc(d.name)} (${esc(d.type)})${d.is_active ? ' · active' : ''}</option>`).join('');
@@ -552,7 +605,7 @@ $('spConnect').onclick = () => {
   SQSpotify.login(id);
 };
 $('spRefresh').onclick = loadDevices;
-$('spDevice').onchange = () => { const o = $('spDevice').selectedOptions[0]; SQSpotify.setDevice($('spDevice').value, o ? o.textContent : ''); };
+$('spDevice').onchange = () => { const o = $('spDevice').selectedOptions[0]; SQSpotify.setDevice($('spDevice').value, o ? o.textContent : ''); if (state) renderSetup(state); };
 $('spShuffle').onchange = () => SQSpotify.setShuffle($('spShuffle').checked);
 $('spTest').onclick = () => spRun(() => SQSpotify.startPlaylist(state ? state.playlist : $('playlist').value), 'Test: playlist should be playing.');
 $('spTestPause').onclick = () => spRun(() => SQSpotify.pause(), 'Paused.');
@@ -578,6 +631,13 @@ $('bReopen').onclick = () => act('reopen');
 $('bNext').onclick = () => act('next');
 $('bUnlock').onclick = () => act('unlockAll');
 $('bReveal').onclick = () => act('reveal');
+$('steps').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.go) goTo(b.dataset.go);
+  if (b.dataset.skip) { try { localStorage.setItem('sqb_skip_spotify', '1'); } catch (_) {} renderSetup(state); }
+  if (b.dataset.unskip) { try { localStorage.removeItem('sqb_skip_spotify'); } catch (_) {} renderSetup(state); goTo('spPanel'); }
+  if (b.dataset.noremote) { remoteConnected = true; renderSetup(state); }
+});
 $('bShowRemote').onclick = () => { $('remotePanel').style.display = ''; $('remoteDone').style.display = 'none'; };
 $('bAddTeam').onclick = () => act('addTeam', { name: 'Team ' + (state.teams.length + 1) });
 $('answerSecs').onchange = () => act('answerSecs', { secs: $('answerSecs').value });
