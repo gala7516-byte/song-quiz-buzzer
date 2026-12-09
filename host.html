@@ -108,6 +108,25 @@
 
     <div class="panel"><h2>Buzz order this song</h2><div id="buzzlog">No buzzes yet.</div></div>
 
+    <div class="panel tv-only" id="spPanel">
+      <h2>Spotify: automatic music</h2>
+      <div id="spOff">
+        <p class="muted" style="margin-top:0">Optional. Lets the game start your playlist, pause on a buzz, resume and skip by itself. Needs Spotify Premium and your own free Spotify developer app. Connect before players join.</p>
+        <div class="muted">Redirect URI to add in your Spotify app</div>
+        <div class="row"><input type="text" id="spRedirect" readonly></div>
+        <div class="muted">Client ID from your Spotify app</div>
+        <div class="row"><input type="text" id="spClientId" placeholder="32-character Client ID" autocomplete="off"></div>
+        <div class="row"><button class="good" id="spConnect">Connect Spotify</button></div>
+      </div>
+      <div id="spOn" style="display:none">
+        <div class="muted">Play on this Spotify device</div>
+        <div class="row"><select id="spDevice" style="flex:1"><option value="">Whatever is active</option></select><button class="small" id="spRefresh">↻</button></div>
+        <label class="row"><input type="checkbox" id="spShuffle"> Shuffle the playlist</label>
+        <div class="row"><button class="small" id="spTest">Test: play playlist</button><button class="small" id="spTestPause">Pause</button><button class="small bad" id="spDisconnect">Disconnect</button></div>
+      </div>
+      <div class="muted" id="spStatus"></div>
+    </div>
+
     <div class="panel">
       <h2>Game setup</h2>
       <div class="muted">Spotify playlist link (optional)</div>
@@ -129,6 +148,7 @@
 <script src="js/qrcode.js"></script>
 <script src="js/net.js"></script>
 <script src="js/game.js"></script>
+<script src="js/spotify.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -166,6 +186,10 @@ function shout(text) {
 // ---------- TV (referee) mode ----------
 const SAVE_KEY = 'sqb_game' + (SQNet.LOCAL ? '_local' : '');
 if (!IS_REMOTE) {
+  SQSpotify.handleRedirect().then((r) => {
+    if (r) $('overlayMsg').textContent = r.ok ? 'Spotify connected. Tap Resume game (or start a new one).' : r.error;
+    setupSpotifyUI();
+  }).catch((e) => { $('overlayMsg').textContent = 'Spotify: ' + e.message; setupSpotifyUI(); });
   const saved = (() => { try { return JSON.parse(load(SAVE_KEY) || 'null'); } catch (_) { return null; } })();
   if (saved && saved.code) {
     $('resumeBtn').style.display = '';
@@ -182,6 +206,7 @@ function startTV(saved) {
   unlockAudio();
   $('startOverlay').remove();
   game = new SQGame.Game(saved, onGameEvent);
+  playlistStarted = game.s.song > 0; // resuming mid-game: don't restart the playlist from the top
   persist();
   const code = game.s.code;
   $('code').textContent = code;
@@ -210,9 +235,13 @@ function startTV(saved) {
 
 function persist() { store(SAVE_KEY, JSON.stringify(game.s)); }
 
+function pubState() { return { ...game.publicState(), musicAuto: SQSpotify.isConnected() }; }
+
 function onGameEvent(kind, data) {
   if (kind === 'state') {
-    state = game.publicState();
+    const prev = state;
+    state = pubState();
+    musicSync(prev, state);
     persist();
     net && net.broadcast({ t: 'state', state });
     render();
@@ -227,7 +256,7 @@ function onClientMessage(cid, m) {
   const reply = (obj) => net.send(cid, { id: m.id, ...obj });
   switch (m.t) {
     case 'hello':
-      net.send(cid, { t: 'state', state: game.publicState() });
+      net.send(cid, { t: 'state', state: pubState() });
       if (m.role === 'remote') reply({ ok: m.key === game.s.hostKey });
       else reply({ ok: true, me: m.pid ? game.me(m.pid) : null });
       break;
@@ -274,6 +303,12 @@ const team = (id) => state.teams.find((t) => t.id === id);
 let lastCue = null, deadline = 0, timesUpPlayed = false;
 
 function cueInfo(s) {
+  if (s.musicAuto) {
+    if (s.status === 'idle') return ['', '🎵 Spotify connected', 'Start game plays your playlist automatically.'];
+    if (s.status === 'answering' || s.status === 'closed') return ['pause', '⏸ Music paused', 'Spotify was paused automatically'];
+    if (s.musicCue === 'next') return ['next', '⏭ Next song playing', 'Skipped automatically'];
+    return ['play', '▶ Music playing', 'Buzzers are open'];
+  }
   if (s.status === 'idle') return ['', 'Get the music ready', 'Open your playlist in Spotify, paused on the first song. Then tap Start game.'];
   if (s.status === 'answering' || s.status === 'closed') return ['pause', '⏸ PAUSE the music', s.status === 'answering' ? 'Someone buzzed in' : 'Tap Reopen when you’re ready, then play'];
   if (s.musicCue === 'next') return ['next', '⏭ SKIP to the next song', 'Then make sure it’s playing'];
@@ -300,7 +335,7 @@ function render() {
   const cueKey = cls + ':' + s.song;
   if (lastCue !== null && cueKey !== lastCue && cls) {
     void cue.offsetWidth; cue.classList.add('fresh');
-    if (IS_REMOTE && navigator.vibrate) navigator.vibrate(cls === 'pause' ? [200, 80, 200] : 120);
+    if (IS_REMOTE && !s.musicAuto && navigator.vibrate) navigator.vibrate(cls === 'pause' ? [200, 80, 200] : 120);
   }
   lastCue = cueKey;
 
@@ -381,6 +416,58 @@ function tick() {
   if (left <= 0 && !timesUpPlayed) { timesUpPlayed = true; [0, 0.18, 0.36].forEach((t) => tone(220, 0.14, 'sawtooth', t)); if (IS_REMOTE && navigator.vibrate) navigator.vibrate(300); }
 }
 setInterval(tick, 100);
+
+// ---------- Spotify (TV only) ----------
+let playlistStarted = false;
+function spStatus(msg, bad) { $('spStatus').textContent = msg; $('spStatus').style.color = bad ? '#ff8a8a' : ''; }
+
+function setupSpotifyUI() {
+  $('spRedirect').value = SQSpotify.redirectUri();
+  $('spClientId').value = SQSpotify.clientId();
+  const on = SQSpotify.isConnected();
+  $('spOff').style.display = on ? 'none' : '';
+  $('spOn').style.display = on ? '' : 'none';
+  $('spShuffle').checked = SQSpotify.shuffle();
+  if (on) loadDevices();
+}
+async function loadDevices() {
+  try {
+    const list = await SQSpotify.devices();
+    const cur = SQSpotify.deviceId();
+    $('spDevice').innerHTML = '<option value="">Whatever is active</option>' + list.map((d) =>
+      `<option value="${esc(d.id)}" ${d.id === cur ? 'selected' : ''}>${esc(d.name)} (${esc(d.type)})${d.is_active ? ' · active' : ''}</option>`).join('');
+    spStatus(list.length ? 'Connected. Pick the device that plays through your speaker.' : 'Connected, but no Spotify devices are open. Open Spotify on the speaker device, then tap ↻.');
+  } catch (e) { spStatus(e.message, true); }
+}
+async function spRun(fn, label) {
+  try { await fn(); spStatus(label || ''); }
+  catch (e) { spStatus(e.message, true); }
+}
+function musicSync(prev, cur) {
+  if (IS_REMOTE || !SQSpotify.isConnected() || !cur) return;
+  const p = prev || {};
+  if (cur.status === 'idle') { playlistStarted = false; return; }
+  if (cur.musicCue === 'pause' && p.musicCue !== 'pause') return spRun(() => SQSpotify.pause());
+  if (cur.musicCue === 'play' && p.musicCue !== 'play') {
+    if (!playlistStarted) { playlistStarted = true; return spRun(() => SQSpotify.startPlaylist(cur.playlist), 'Playing your playlist.'); }
+    return spRun(() => SQSpotify.resume());
+  }
+  if (cur.musicCue === 'next' && (p.musicCue !== 'next' || p.song !== cur.song)) {
+    if (!playlistStarted) { playlistStarted = true; return spRun(() => SQSpotify.startPlaylist(cur.playlist), 'Playing your playlist.'); }
+    return spRun(() => SQSpotify.next());
+  }
+}
+$('spConnect').onclick = () => {
+  const id = $('spClientId').value.trim();
+  if (!/^[0-9a-f]{32}$/i.test(id)) return spStatus('That doesn’t look like a Client ID (32 letters and numbers).', true);
+  SQSpotify.login(id);
+};
+$('spRefresh').onclick = loadDevices;
+$('spDevice').onchange = () => { const o = $('spDevice').selectedOptions[0]; SQSpotify.setDevice($('spDevice').value, o ? o.textContent : ''); };
+$('spShuffle').onchange = () => SQSpotify.setShuffle($('spShuffle').checked);
+$('spTest').onclick = () => spRun(() => SQSpotify.startPlaylist(state ? state.playlist : $('playlist').value), 'Test: playlist should be playing.');
+$('spTestPause').onclick = () => spRun(() => SQSpotify.pause(), 'Paused.');
+$('spDisconnect').onclick = () => { SQSpotify.disconnect(); setupSpotifyUI(); spStatus('Disconnected. Music cues are back to manual.'); if (game) onGameEvent('state'); };
 
 // ---------- wiring ----------
 function teamClick(e) {

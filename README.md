@@ -34,7 +34,20 @@ Host keyboard shortcuts on the TV screen: A artist, S song, W wrong, R reopen, N
 
 ## Music and Spotify
 
-The game does not connect to Spotify. Spotify's developer policy does not allow its API to be used for games or trivia quizzes, so the host controls the music by hand, guided by the on-screen cues.
+Two ways to run the music:
+
+- **Manual (default):** play your playlist in Spotify yourself. The host remote tells you when to pause, play or skip.
+- **Automatic (optional, Spotify Premium):** the host screen starts your playlist, pauses on every buzz, resumes on Reopen and skips on Next song.
+
+Setting up automatic mode (once):
+
+1. Go to https://developer.spotify.com/dashboard, log in with your Premium account, and tap **Create app**.
+2. Any name and description. Redirect URI: `https://gala7516-byte.github.io/song-quiz-buzzer/host.html`. Check **Web API**. Save.
+3. Copy the app's **Client ID**.
+4. On the host screen, start or resume a game, paste the Client ID under **Spotify: automatic music**, and tap **Connect Spotify**. Approve, then tap **Resume game**.
+5. Open Spotify on the device connected to your speaker, pick it under **Play on this Spotify device**, paste your playlist link under Game setup, and use **Test: play playlist** to check.
+
+The login is stored only in the host browser. Note: Spotify's developer policy does not allow its API to be used for games or quizzes, so Spotify may disable your developer app; if that happens the game falls back to manual mode.
 
 ## Developing
 
