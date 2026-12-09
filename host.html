@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="theme-color" content="#0f1020">
 <title>Song Quiz Buzzer · Host</title>
-<link rel="stylesheet" href="css/app.css?v=9">
+<link rel="stylesheet" href="css/app.css?v=10">
 <style>
   .wrap { max-width:1400px; margin:0 auto; padding:20px; display:grid; gap:20px; grid-template-columns: 1fr 400px; }
   .col { display:grid; gap:20px; align-content:start; }
@@ -35,6 +35,14 @@
   .step .act { display:flex; gap:6px; }
   .flash { animation:flashpanel 1.2s ease-out 2; }
   @keyframes flashpanel { 0% { box-shadow:0 0 0 0 rgba(122,90,248,.9); } 100% { box-shadow:0 0 0 18px rgba(122,90,248,0); } }
+  #answerCard { border-radius:16px; padding:14px; background:#111226; border:2px dashed #ffd54a; }
+  #answerCard h2 { color:#ffd54a; margin-bottom:8px; }
+  #answerBody { display:flex; gap:14px; align-items:center; transition:filter .2s; }
+  #answerBody.hidden { filter:blur(14px); }
+  #answerBody img { width:84px; height:84px; border-radius:10px; object-fit:cover; flex:none; }
+  #answerBody .at { font-size:1.35rem; font-weight:900; line-height:1.15; }
+  #answerBody .aa { font-size:1.05rem; font-weight:700; color:#ffd54a; margin-top:2px; }
+  #answerBody .ab { font-size:.85rem; color:var(--muted); margin-top:2px; }
   #cue { border-radius:16px; padding:16px 18px; font-size:1.5rem; font-weight:800; text-align:center; background:#2c2e52; }
   #cue small { display:block; font-size:.9rem; font-weight:500; opacity:.85; margin-top:4px; }
   #cue.play { background:#1f7a4d; } #cue.pause { background:#b3261e; } #cue.next { background:#7a5af8; }
@@ -114,6 +122,11 @@
     </div>
     <div id="banner">Waiting to start<small>Players: scan the code to join</small></div>
     <div id="cue">Getting ready</div>
+    <div id="answerCard" class="remote-only">
+      <h2>🔒 Answer: only on your phone</h2>
+      <div id="answerBody"><div class="muted">The song and artist show here while the music plays. Needs Spotify connected on the TV.</div></div>
+      <div class="row" style="margin-top:10px;margin-bottom:0"><button class="small" id="bHideAnswer">Hide</button><span class="muted" id="answerAge"></span></div>
+    </div>
     <div class="panel tv-only"><h2>Leaderboard</h2><div id="scores"></div></div>
   </div>
 
@@ -195,11 +208,11 @@
   </div>
 </div>
 
-<script src="js/mqtt.min.js?v=9"></script>
-<script src="js/qrcode.js?v=9"></script>
-<script src="js/net.js?v=9"></script>
-<script src="js/game.js?v=9"></script>
-<script src="js/spotify.js?v=9"></script>
+<script src="js/mqtt.min.js?v=10"></script>
+<script src="js/qrcode.js?v=10"></script>
+<script src="js/net.js?v=10"></script>
+<script src="js/game.js?v=10"></script>
+<script src="js/spotify.js?v=10"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -285,6 +298,25 @@ function startTV(saved) {
 }
 
 let remoteConnected = false, spDevicesSeen = [];
+// The answer (now-playing track) goes privately to host remotes only, never to the TV or players
+const remoteCids = new Set();
+let lastAnswer = null, answerBusy = false, lastAnswerSent = 0;
+async function pollAnswer(force) {
+  if (IS_REMOTE || !net || !remoteCids.size || !SQSpotify.isConnected() || answerBusy) return;
+  if (!force && (!state || state.status === 'idle')) return;
+  answerBusy = true;
+  try {
+    const np = await SQSpotify.nowPlaying();
+    const key = np ? np.title + '|' + np.artist : '';
+    const changed = !lastAnswer || (lastAnswer.title + '|' + lastAnswer.artist) !== key;
+    if (np && (changed || force || Date.now() - lastAnswerSent > 15000)) {
+      lastAnswer = { ...np, at: Date.now() }; lastAnswerSent = Date.now();
+      for (const cid of remoteCids) net.send(cid, { t: 'answer', ...lastAnswer });
+    }
+  } catch (_) { /* quiet: errors already show under the Spotify box when commands fail */ }
+  finally { answerBusy = false; }
+}
+setInterval(() => pollAnswer(false), 3000);
 function remoteJoined() { remoteConnected = true; $('remotePanel').style.display = 'none'; $('remoteDone').style.display = ''; if (state) render(); }
 function skipSpotify() { try { return localStorage.getItem('sqb_skip_spotify') === '1'; } catch (_) { return false; } }
 function goTo(id) {
@@ -342,7 +374,7 @@ function onClientMessage(cid, m) {
   switch (m.t) {
     case 'hello':
       net.send(cid, { t: 'state', state: pubState() });
-      if (m.role === 'remote') { const ok = m.key === game.s.hostKey; reply({ ok }); if (ok) remoteJoined(); }
+      if (m.role === 'remote') { const ok = m.key === game.s.hostKey; reply({ ok }); if (ok) { remoteCids.add(cid); remoteJoined(); if (lastAnswer) net.send(cid, { t: 'answer', ...lastAnswer }); pollAnswer(true); } }
       else reply({ ok: true, me: m.pid ? game.me(m.pid) : null });
       break;
     case 'join': reply({ ok: true, pid: game.join(m.pid, m.name, m.teamId) }); break;
@@ -377,7 +409,13 @@ async function act(action, extra = {}) {
   return r;
 }
 
+let answerHidden = false;
 function handleEvent(kind, d) {
+  if (kind === 'answer' && IS_REMOTE) {
+    $('answerBody').innerHTML = `${d.art ? `<img src="${esc(d.art)}" alt="">` : ''}<div><div class="at">${esc(d.title)}</div><div class="aa">${esc(d.artist)}</div><div class="ab">${esc(d.album || '')}${d.year ? ' · ' + esc(d.year) : ''}</div></div>`;
+    $('answerBody').classList.toggle('hidden', answerHidden);
+    return;
+  }
   if (kind === 'shout') shout(d.team + '!');
 }
 
@@ -591,12 +629,12 @@ function musicSync(prev, cur) {
   if (cur.status === 'idle') { playlistStarted = false; return; }
   if (cur.musicCue === 'pause' && p.musicCue !== 'pause') return spRun(() => SQSpotify.pause());
   if (cur.musicCue === 'play' && p.musicCue !== 'play') {
-    if (!playlistStarted) { playlistStarted = true; return spRun(() => SQSpotify.startPlaylist(cur.playlist), 'Playing your playlist.'); }
+    if (!playlistStarted) { playlistStarted = true; return spRun(async () => { await SQSpotify.startPlaylist(cur.playlist); setTimeout(() => pollAnswer(true), 1500); }, 'Playing your playlist.'); }
     return spRun(() => SQSpotify.resume());
   }
   if (cur.musicCue === 'next' && (p.musicCue !== 'next' || p.song !== cur.song)) {
     if (!playlistStarted) { playlistStarted = true; return spRun(() => SQSpotify.startPlaylist(cur.playlist), 'Playing your playlist.'); }
-    return spRun(() => SQSpotify.next());
+    return spRun(async () => { await SQSpotify.next(); setTimeout(() => pollAnswer(true), 1200); });
   }
 }
 $('spConnect').onclick = () => {
@@ -638,6 +676,7 @@ $('steps').addEventListener('click', (e) => {
   if (b.dataset.unskip) { try { localStorage.removeItem('sqb_skip_spotify'); } catch (_) {} renderSetup(state); goTo('spPanel'); }
   if (b.dataset.noremote) { remoteConnected = true; renderSetup(state); }
 });
+$('bHideAnswer').onclick = () => { answerHidden = !answerHidden; $('answerBody').classList.toggle('hidden', answerHidden); $('bHideAnswer').textContent = answerHidden ? 'Show' : 'Hide'; };
 $('bShowRemote').onclick = () => { $('remotePanel').style.display = ''; $('remoteDone').style.display = 'none'; };
 $('bAddTeam').onclick = () => act('addTeam', { name: 'Team ' + (state.teams.length + 1) });
 $('answerSecs').onchange = () => act('answerSecs', { secs: $('answerSecs').value });
