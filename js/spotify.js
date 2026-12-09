@@ -98,6 +98,13 @@
       try { await call('PUT', '/me/player/shuffle?state=' + (api.shuffle() ? 'true' : 'false') + (cfg.deviceId ? '&device_id=' + encodeURIComponent(cfg.deviceId) : '')); } catch (_) { /* shuffle can fail before playback starts; fine */ }
       await call('PUT', '/me/player/play' + dev(), { context_uri: uri });
     },
+    async nowPlaying() {
+      const j = await call('GET', '/me/player?additional_types=track');
+      const it = j && j.item; if (!it) return null;
+      const imgs = (it.album && it.album.images) || [];
+      return { title: it.name, artist: (it.artists || []).map((a) => a.name).join(', '), album: it.album ? it.album.name : '',
+        art: imgs.length ? imgs[0].url : '', year: it.album && it.album.release_date ? it.album.release_date.slice(0, 4) : '' };
+    },
     pause: () => call('PUT', '/me/player/pause' + dev()),
     resume: () => call('PUT', '/me/player/play' + dev()),
     async next() { await call('POST', '/me/player/next' + dev()); try { await call('PUT', '/me/player/play' + dev()); } catch (_) {} },

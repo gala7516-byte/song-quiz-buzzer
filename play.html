@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0f1020">
 <title>Song Quiz Buzzer</title>
-<link rel="stylesheet" href="css/app.css?v=4">
+<link rel="stylesheet" href="css/app.css?v=5">
 <style>
   :root { --bg:#0f1020; --panel:#1a1b33; --line:#2c2e52; --text:#f2f2f7; --muted:#9a9cc0; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -33,6 +33,9 @@
   @keyframes pulse { from { filter:brightness(1); } to { filter:brightness(1.35); } }
   #scores { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; }
   #scores span { padding:6px 10px; border-radius:99px; font-size:.85rem; font-weight:700; }
+  #buzz img.art { width:min(60vw, 260px); height:min(60vw, 260px); border-radius:14px; margin-top:14px; box-shadow:0 8px 24px rgba(0,0,0,.5); object-fit:cover; }
+  #buzz .rt { font-size:1.5rem; font-weight:900; margin-top:10px; letter-spacing:0; }
+  #buzz .ra { font-size:1.05rem; font-weight:600; letter-spacing:0; opacity:.9; }
   #toast { min-height:1.4em; text-align:center; font-weight:700; }
   /* Hold-up screen: shown on every phone of the team that has the floor */
   #holdup { position:fixed; inset:0; z-index:20; display:none; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:24px;
@@ -74,8 +77,8 @@
   <div id="scores"></div>
 </div>
 
-<script src="js/mqtt.min.js?v=4"></script>
-<script src="js/net.js?v=4"></script>
+<script src="js/mqtt.min.js?v=5"></script>
+<script src="js/net.js?v=5"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -182,7 +185,11 @@ function renderGame() {
     if (state.answeringTeam === myTeam) { b.classList.add('pulse'); b.innerHTML = `YOU'RE UP!<small>${esc(state.answeringPlayerName || '')} answers for ${esc(t.name)}</small>`; }
     else { b.classList.add('dim'); b.innerHTML = `LOCKED<small>${esc(up ? up.name : '')} is answering</small><div class="cd" id="cdBuzz"></div>`; }
   } else if (state.status === 'idle') { b.classList.add('dim'); b.innerHTML = 'GET READY<small>Waiting for the host to start</small>'; }
-  else if (state.status === 'solved') { b.classList.add('dim'); b.innerHTML = 'SOLVED 🎉<small>Next song coming up</small>'; }
+  else if (state.status === 'solved') {
+    const r = state.reveal;
+    b.innerHTML = 'SOLVED 🎉' + (r ? `${r.art ? `<img class="art" src="${esc(r.art)}" alt="">` : ''}<div class="rt">${esc(r.title)}</div><div class="ra">${esc(r.artist)}</div>` : '<small>Next song coming up</small>');
+    if (!r) b.classList.add('dim');
+  }
   else { b.classList.add('dim'); b.innerHTML = 'WAIT<small>Host will reopen buzzing</small>'; }
 
   deadline = state.status === 'answering' && state.answerRemainingMs !== null ? performance.now() + state.answerRemainingMs : 0;

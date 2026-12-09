@@ -60,6 +60,8 @@
       buzzes: s.buzzes.slice(-12),
       playerCount: Object.keys(s.players).length,
       musicCue: s.musicCue,
+      reveal: s.reveal && s.reveal.song === s.song ? s.reveal : null,
+      revealWanted: s.revealWanted || 0,
     };
   };
 
@@ -82,7 +84,7 @@
     s.status = 'open'; s.answeringTeam = null; s.answeringPlayer = null; s.turnClaims = 0; s.openedAt = Date.now();
   };
   Game.prototype.resetSong = function () {
-    const s = this.s; s.lockedOut = []; s.claimed = { artist: null, song: null }; s.buzzes = [];
+    const s = this.s; s.lockedOut = []; s.claimed = { artist: null, song: null }; s.buzzes = []; s.reveal = null; s.revealWanted = 0;
   };
 
   Game.prototype.buzz = function (pid) {
@@ -174,6 +176,8 @@
       case 'penalty': s.penalty = !!b.on; break;
       case 'answerSecs': s.answerSecs = Math.max(0, Math.min(30, parseInt(b.secs, 10) || 0)); break;
       case 'unlockAll': s.lockedOut = []; break;
+      case 'reveal': s.revealWanted = s.song; break; // the TV looks up the track and fills in s.reveal
+      case 'setReveal': s.reveal = b.reveal ? { ...b.reveal, song: s.song } : null; break;
       case 'playlist': s.playlist = String(b.url || '').trim().slice(0, 300); break;
       case 'title': s.title = String(b.title || '').trim().slice(0, 40) || 'Song Quiz'; break;
       case 'resetScores':

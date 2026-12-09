@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="theme-color" content="#0f1020">
 <title>Song Quiz Buzzer · Host</title>
-<link rel="stylesheet" href="css/app.css?v=4">
+<link rel="stylesheet" href="css/app.css?v=5">
 <style>
   .wrap { max-width:1400px; margin:0 auto; padding:20px; display:grid; gap:20px; grid-template-columns: 1fr 400px; }
   .col { display:grid; gap:20px; align-content:start; }
@@ -16,6 +16,13 @@
   @keyframes blink { 50% { opacity:.25; } }
   #timebar { height:10px; background:rgba(255,255,255,.25); border-radius:99px; margin:12px auto 0; width:60%; overflow:hidden; }
   #timebar div { height:100%; background:#fff; border-radius:99px; }
+  .reveal { display:flex; gap:18px; align-items:center; justify-content:center; margin-top:14px; text-align:left; animation:revealIn .6s ease-out; }
+  .reveal img { width:180px; height:180px; border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.45); object-fit:cover; }
+  .reveal .rt { font-size:1.9rem; font-weight:900; line-height:1.1; }
+  .reveal .ra { font-size:1.2rem; font-weight:600; opacity:.9; margin-top:6px; }
+  .reveal .rb { font-size:.95rem; opacity:.75; margin-top:4px; }
+  @keyframes revealIn { from { transform:scale(.7) rotate(-4deg); opacity:0; } to { transform:none; opacity:1; } }
+  body.remote .reveal img { width:110px; height:110px; } body.remote .reveal .rt { font-size:1.3rem; }
   #cue { border-radius:16px; padding:16px 18px; font-size:1.5rem; font-weight:800; text-align:center; background:#2c2e52; }
   #cue small { display:block; font-size:.9rem; font-weight:500; opacity:.85; margin-top:4px; }
   #cue.play { background:#1f7a4d; } #cue.pause { background:#b3261e; } #cue.next { background:#7a5af8; }
@@ -91,6 +98,7 @@
         <button class="warn full big" id="bReopen">Reopen buzzing ▶</button>
         <button class="full big" id="bNext">Next song ⏭</button>
         <button class="small full" id="bUnlock">Unlock all teams for this song</button>
+        <button class="small full" id="bReveal">🎵 Reveal the song (album cover)</button>
       </div>
       <p class="muted" id="hint"></p>
       <div id="netstate"></div>
@@ -144,11 +152,11 @@
   </div>
 </div>
 
-<script src="js/mqtt.min.js?v=4"></script>
-<script src="js/qrcode.js?v=4"></script>
-<script src="js/net.js?v=4"></script>
-<script src="js/game.js?v=4"></script>
-<script src="js/spotify.js?v=4"></script>
+<script src="js/mqtt.min.js?v=5"></script>
+<script src="js/qrcode.js?v=5"></script>
+<script src="js/net.js?v=5"></script>
+<script src="js/game.js?v=5"></script>
+<script src="js/spotify.js?v=5"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -331,6 +339,12 @@ function render() {
     b.innerHTML = `🎉 SOLVED<small>Artist: ${who(s.claimed.artist)} · Song: ${who(s.claimed.song)}</small>`; }
   else { b.style.background = '#5a2330'; b.innerHTML = `Buzzers closed<small>Host will reopen</small>`; }
 
+  if (s.reveal) {
+    const r = s.reveal;
+    b.insertAdjacentHTML('beforeend', `<div class="reveal">${r.art ? `<img src="${esc(r.art)}" alt="">` : ''}<div>
+      <div class="rt">${esc(r.title)}</div><div class="ra">${esc(r.artist)}</div><div class="rb">${esc(r.album)}${r.year ? ' · ' + esc(r.year) : ''}</div></div></div>`);
+  }
+
   // Music cue
   const [cls, big, small] = cueInfo(s);
   const cue = $('cue');
@@ -375,6 +389,8 @@ function render() {
   $('bReopen').disabled = s.status === 'open' || s.status === 'idle' || s.status === 'solved';
   $('bNext').disabled = s.status === 'idle';
   $('bUnlock').disabled = !s.lockedOut.length;
+  $('bReveal').style.display = s.musicAuto ? '' : 'none';
+  $('bReveal').disabled = s.status === 'idle' || !!s.reveal;
   $('penalty').checked = s.penalty;
   $('answerSecs').value = String(s.answerSecs);
   const both = s.claimed.artist && s.claimed.song;
@@ -447,9 +463,21 @@ async function spRun(fn, label) {
   try { await fn(); spStatus(label || ''); }
   catch (e) { spStatus(e.message, true); }
 }
+let revealBusy = false;
+async function fetchReveal(song) {
+  if (revealBusy) return; revealBusy = true;
+  try {
+    const np = await SQSpotify.nowPlaying();
+    if (np && game.s.song === song) game.action({ action: 'setReveal', reveal: np });
+    else if (!np) spStatus('Couldn’t see what Spotify is playing, so no album cover this time.', true);
+  } catch (e) { spStatus(e.message, true); }
+  finally { revealBusy = false; }
+}
 function musicSync(prev, cur) {
   if (IS_REMOTE || !SQSpotify.isConnected() || !cur || !prev) return; // never act on the first state after (re)loading
   const p = prev;
+  const wantReveal = (cur.status === 'solved' && p.status !== 'solved') || (cur.revealWanted === cur.song && cur.song && p.revealWanted !== cur.song);
+  if (wantReveal && !cur.reveal) fetchReveal(cur.song);
   if (cur.status === 'idle') { playlistStarted = false; return; }
   if (cur.musicCue === 'pause' && p.musicCue !== 'pause') return spRun(() => SQSpotify.pause());
   if (cur.musicCue === 'play' && p.musicCue !== 'play') {
@@ -492,6 +520,7 @@ $('bWrong').onclick = () => act('wrong');
 $('bReopen').onclick = () => act('reopen');
 $('bNext').onclick = () => act('next');
 $('bUnlock').onclick = () => act('unlockAll');
+$('bReveal').onclick = () => act('reveal');
 $('bAddTeam').onclick = () => act('addTeam', { name: 'Team ' + (state.teams.length + 1) });
 $('answerSecs').onchange = () => act('answerSecs', { secs: $('answerSecs').value });
 $('penalty').onchange = () => act('penalty', { on: $('penalty').checked });
