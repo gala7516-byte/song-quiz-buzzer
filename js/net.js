@@ -1,148 +1,163 @@
 // Networking for Song Quiz Buzzer.
-// The host's TV browser runs the game; phones connect to it directly (WebRTC via PeerJS).
+// The host's TV browser runs the game. Phones talk to it through free public MQTT relays over
+// secure WebSockets (no accounts, works on Wi-Fi or cellular). The host listens on every relay
+// at once; each phone uses the first relay that answers.
 // Add ?local=1 to every URL to use a same-browser BroadcastChannel instead (for testing).
 (function () {
-  const PREFIX = 'songquizbuzzer-v1-';
   const LOCAL = new URLSearchParams(location.search).get('local') === '1';
+  const BROKERS = [
+    'wss://broker.emqx.io:8084/mqtt',
+    'wss://broker.hivemq.com:8884/mqtt',
+    'wss://test.mosquitto.org:8081/mqtt',
+  ];
+  const topicBase = (code) => 'songquizbuzzer/v2/' + code;
+  const rid = () => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
+  const enc = (o) => JSON.stringify(o);
+  const dec = (b) => { try { return JSON.parse(typeof b === 'string' ? b : new TextDecoder().decode(b)); } catch (_) { return null; } };
 
   // ---------- host side ----------
   function createHost(code, h) {
     // h: { onReady(), onMessage(cid, msg), onOpen(cid), onClose(cid), onError(kind, err) }
-    const conns = new Map();
+    const T = topicBase(code);
     if (LOCAL) {
       const ch = new BroadcastChannel('sqb-' + code);
+      const conns = new Set();
       ch.onmessage = (e) => {
-        const { from, to, msg, kind } = e.data || {};
-        if (to !== 'host') return;
-        if (kind === 'open') { conns.set(from, true); h.onOpen && h.onOpen(from); return; }
-        if (kind === 'close') { conns.delete(from); h.onClose && h.onClose(from); return; }
-        if (!conns.has(from)) { conns.set(from, true); h.onOpen && h.onOpen(from); }
-        h.onMessage(from, msg);
+        const d = e.data || {};
+        if (d.to !== 'host') return;
+        if (d.kind === 'probe') { ch.postMessage({ from: 'host', to: d.from, kind: 'probeAck' }); if (!conns.has(d.from)) { conns.add(d.from); h.onOpen && h.onOpen(d.from); } return; }
+        if (d.msg) h.onMessage(d.from, d.msg);
       };
       setTimeout(() => h.onReady && h.onReady(), 0);
       return {
         send(cid, msg) { ch.postMessage({ from: 'host', to: cid, msg }); },
         broadcast(msg) { ch.postMessage({ from: 'host', to: '*', msg }); },
-        count() { return conns.size; },
         destroy() { ch.close(); },
       };
     }
 
-    let peer = null, destroyed = false, attempts = 0;
-    function start() {
-      peer = new Peer(PREFIX + code, { debug: 1 });
-      peer.on('open', () => { attempts = 0; h.onReady && h.onReady(); });
-      peer.on('connection', (conn) => {
-        const cid = conn.connectionId;
-        conn.on('open', () => { conns.set(cid, conn); h.onOpen && h.onOpen(cid); });
-        conn.on('data', (d) => h.onMessage(cid, d));
-        conn.on('close', () => { conns.delete(cid); h.onClose && h.onClose(cid); });
-        conn.on('error', () => { conns.delete(cid); });
+    const clients = []; // one per broker
+    const route = new Map(); // cid -> broker client that cid talks through
+    let readyFired = false, anyUp = false;
+    BROKERS.forEach((url) => {
+      const c = mqtt.connect(url, { clientId: 'sqbh_' + rid(), clean: true, reconnectPeriod: 2000, connectTimeout: 8000, keepalive: 30 });
+      clients.push(c);
+      c.on('connect', () => {
+        anyUp = true;
+        c.subscribe(T + '/up', { qos: 0 });
+        if (!readyFired) { readyFired = true; h.onReady && h.onReady(); }
+        else h.onError && h.onError('ok');
       });
-      peer.on('disconnected', () => { if (!destroyed) setTimeout(() => { try { peer.reconnect(); } catch (_) {} }, 1000); });
-      peer.on('error', (err) => {
-        if (err.type === 'unavailable-id') {
-          // Usually our own previous tab that hasn't been released yet (after a reload). Retry.
-          attempts += 1;
-          h.onError && h.onError('id-taken', err, attempts);
-          try { peer.destroy(); } catch (_) {}
-          if (!destroyed && attempts < 25) setTimeout(start, 3000);
-        } else if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
-          h.onError && h.onError('network', err);
-        } else {
-          h.onError && h.onError(err.type, err);
-        }
+      c.on('message', (topic, payload) => {
+        const d = dec(payload); if (!d || !d.from) return;
+        route.set(d.from, c);
+        if (d.kind === 'probe') { c.publish(T + '/c/' + d.from, enc({ kind: 'probeAck' })); h.onOpen && h.onOpen(d.from); return; }
+        if (d.msg) h.onMessage(d.from, d.msg);
       });
-    }
-    start();
+      c.on('error', () => {});
+    });
+    // Report if no relay is reachable
+    setTimeout(() => { if (!anyUp) h.onError && h.onError('network'); }, 9000);
+    setInterval(() => {
+      const up = clients.some((c) => c.connected);
+      if (!up) h.onError && h.onError('network'); else if (readyFired) h.onError && h.onError('ok');
+    }, 5000);
+
     return {
-      send(cid, msg) { const c = conns.get(cid); if (c && c.open) c.send(msg); },
-      broadcast(msg) { for (const c of conns.values()) if (c.open) c.send(msg); },
-      count() { return conns.size; },
-      destroy() { destroyed = true; try { peer.destroy(); } catch (_) {} },
+      send(cid, msg) {
+        const c = route.get(cid) && route.get(cid).connected ? route.get(cid) : clients.find((x) => x.connected);
+        if (c) c.publish(T + '/c/' + cid, enc({ msg }));
+      },
+      broadcast(msg) { const p = enc({ msg }); for (const c of clients) if (c.connected) c.publish(T + '/all', p); },
+      destroy() { clients.forEach((c) => c.end(true)); },
     };
   }
 
   // ---------- client side (players and host remote) ----------
   function createClient(code, h) {
-    // h: { onMessage(msg), onStatus('connecting'|'connected'|'no-host'|'offline') , onConnect() }
-    const queue = [];
-    let connected = false;
+    // h: { onMessage(msg), onStatus('connecting'|'connected'|'no-host'|'offline'), onConnect() }
+    const T = topicBase(code);
+    const me = rid();
     const pending = new Map();
-    let reqSeq = 0;
+    const queue = [];
+    let reqSeq = 0, hostSeen = false, probeTimer = null, raw = null;
+    const status = (s) => h.onStatus && h.onStatus(s);
 
-    function handle(msg) {
-      if (msg && msg.id && pending.has(msg.id)) { const r = pending.get(msg.id); pending.delete(msg.id); r(msg); return; }
+    function handle(d) {
+      if (!d) return;
+      if (d.kind === 'probeAck') {
+        clearInterval(probeTimer); probeTimer = null;
+        if (!hostSeen) {
+          hostSeen = true; status('connected');
+          h.onConnect && h.onConnect();
+          while (queue.length) raw(queue.shift());
+        }
+        return;
+      }
+      const msg = d.msg; if (!msg) return;
+      if (msg.id && pending.has(msg.id)) { const r = pending.get(msg.id); pending.delete(msg.id); r(msg); return; }
       h.onMessage(msg);
     }
 
-    let api;
+    function startProbing(sendProbe) {
+      hostSeen = false;
+      clearInterval(probeTimer);
+      let tries = 0;
+      sendProbe();
+      probeTimer = setInterval(() => { tries += 1; if (tries === 2) status('no-host'); sendProbe(); }, 2000);
+    }
+
     if (LOCAL) {
-      const me = 'c' + Math.random().toString(36).slice(2, 10);
       const ch = new BroadcastChannel('sqb-' + code);
-      ch.onmessage = (e) => { const { to, msg } = e.data || {}; if (to === me || to === '*') handle(msg); };
-      setTimeout(() => {
-        ch.postMessage({ from: me, to: 'host', kind: 'open' });
-        connected = true; h.onStatus && h.onStatus('connected'); h.onConnect && h.onConnect();
-      }, 50);
-      window.addEventListener('pagehide', () => ch.postMessage({ from: me, to: 'host', kind: 'close' }));
-      api = { raw(msg) { ch.postMessage({ from: me, to: 'host', msg }); } };
+      ch.onmessage = (e) => { const d = e.data || {}; if (d.to === me || d.to === '*') handle(d.kind ? { kind: d.kind } : { msg: d.msg }); };
+      raw = (msg) => ch.postMessage({ from: me, to: 'host', msg });
+      setTimeout(() => startProbing(() => ch.postMessage({ from: me, to: 'host', kind: 'probe' })), 30);
     } else {
-      let peer = null, conn = null, retryTimer = null;
-      function status(s) { h.onStatus && h.onStatus(s); }
-      function ensurePeer() {
-        if (peer && !peer.destroyed) {
-          if (peer.disconnected) { try { peer.reconnect(); } catch (_) {} }
-          return;
-        }
-        peer = new Peer({ debug: 1 });
-        peer.on('open', connect);
-        peer.on('disconnected', () => setTimeout(() => { try { peer.reconnect(); } catch (_) {} }, 1000));
-        peer.on('error', (err) => {
-          if (err.type === 'peer-unavailable') { status('no-host'); scheduleRetry(2500); }
-          else if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') { status('offline'); scheduleRetry(3000); }
-        });
-      }
-      function scheduleRetry(ms) {
-        clearTimeout(retryTimer);
-        retryTimer = setTimeout(() => { if (!connected) { if (peer && peer.open) connect(); else ensurePeer(); } }, ms);
-      }
-      function connect() {
-        if (connected) return;
+      let idx = 0, client = null;
+      function connectBroker() {
         status('connecting');
-        try { if (conn) conn.close(); } catch (_) {}
-        conn = peer.connect(PREFIX + code, { reliable: true });
-        const thisConn = conn;
-        const openTimeout = setTimeout(() => { if (!thisConn.open) { status('no-host'); scheduleRetry(1000); } }, 8000);
-        conn.on('open', () => {
-          clearTimeout(openTimeout);
-          connected = true; status('connected');
-          h.onConnect && h.onConnect();
-          while (queue.length) conn.send(queue.shift());
+        const url = BROKERS[idx % BROKERS.length];
+        const c = mqtt.connect(url, { clientId: 'sqbc_' + rid(), clean: true, reconnectPeriod: 0, connectTimeout: 6000, keepalive: 30 });
+        client = c;
+        let opened = false;
+        c.on('connect', () => {
+          opened = true;
+          c.subscribe([T + '/c/' + me, T + '/all'], { qos: 0 }, () => {
+            startProbing(() => c.publish(T + '/up', enc({ from: me, kind: 'probe' })));
+          });
         });
-        conn.on('data', handle);
-        conn.on('close', () => { if (thisConn !== conn) return; connected = false; status('connecting'); scheduleRetry(800); });
-        conn.on('error', () => { if (thisConn !== conn) return; connected = false; scheduleRetry(1500); });
+        c.on('message', (topic, payload) => handle(dec(payload)));
+        const fail = () => {
+          if (client !== c) return;
+          clearInterval(probeTimer); probeTimer = null;
+          if (!opened) idx += 1; // couldn't reach this relay: try the next one
+          hostSeen = false;
+          status(navigator.onLine === false ? 'offline' : 'connecting');
+          try { c.end(true); } catch (_) {}
+          setTimeout(() => { if (client === c) connectBroker(); }, opened ? 500 : 300);
+        };
+        c.on('close', fail);
+        c.on('error', fail);
       }
+      raw = (msg) => { if (client && client.connected) client.publish(T + '/up', enc({ from: me, msg })); else queue.push(msg); };
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && !connected) { ensurePeer(); if (peer && peer.open) connect(); }
+        if (document.visibilityState === 'visible' && (!client || !client.connected)) connectBroker();
       });
-      window.addEventListener('online', () => { if (!connected) ensurePeer(); });
-      ensurePeer();
-      api = { raw(msg) { if (connected && conn && conn.open) conn.send(msg); else queue.push(msg); } };
+      connectBroker();
     }
 
     return {
-      send(msg) { api.raw(msg); },
+      send(msg) { if (hostSeen) raw(msg); else queue.push(msg); },
       request(msg, timeoutMs = 6000) {
-        const id = 'r' + (++reqSeq) + Math.random().toString(36).slice(2, 6);
+        const id = 'r' + (++reqSeq) + rid().slice(0, 4);
         return new Promise((resolve) => {
           pending.set(id, resolve);
-          api.raw({ ...msg, id });
+          const m = { ...msg, id };
+          if (hostSeen) raw(m); else queue.push(m);
           setTimeout(() => { if (pending.has(id)) { pending.delete(id); resolve({ ok: false, reason: 'timeout' }); } }, timeoutMs);
         });
       },
-      isConnected() { return connected; },
+      isConnected() { return hostSeen; },
     };
   }
 

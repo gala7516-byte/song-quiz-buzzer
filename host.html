@@ -144,7 +144,7 @@
   </div>
 </div>
 
-<script src="js/peerjs.min.js"></script>
+<script src="js/mqtt.min.js"></script>
 <script src="js/qrcode.js"></script>
 <script src="js/net.js"></script>
 <script src="js/game.js"></script>
@@ -224,7 +224,7 @@ function startTV(saved) {
     onClose: () => {},
     onMessage: onClientMessage,
     onError: (kind, err, n) => {
-      if (kind === 'id-taken') setNet(`Reclaiming room ${code}… (${n})`, true);
+      if (kind === 'ok') setNet('');
       else if (kind === 'network') setNet('Lost connection to the internet. Players may not be able to join.', true);
       else setNet('Connection problem: ' + kind, true);
     },

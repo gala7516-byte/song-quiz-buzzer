@@ -27,7 +27,7 @@ Host keyboard shortcuts on the TV screen: A artist, S song, W wrong, R reopen, N
 
 ## Good to know
 
-- Phones connect straight to the TV browser (WebRTC through the free PeerJS service). Everyone can be on Wi-Fi or cellular.
+- Phones talk to the TV browser through free public relay servers (MQTT over secure WebSockets). Everyone can be on Wi-Fi or cellular. Messages are not private, so don't put anything secret in team or player names.
 - If the TV page reloads, tap **Resume game** to continue with the same room code and scores. Players reconnect on their own.
 - iPhones: keep the screen on and the browser in front. If a phone sleeps, it reconnects when it wakes.
 - No accounts, no data stored anywhere except the host's browser.
@@ -53,4 +53,4 @@ The login is stored only in the host browser. Note: Spotify's developer policy d
 
 It's a static site with no build step. To try it in one browser without the network, add `?local=1` to the URLs, for example `host.html?local=1`, and open player tabs with `play.html?room=CODE&local=1&as=Name`.
 
-Libraries included: [PeerJS](https://peerjs.com) (MIT) and [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT).
+Libraries included: [MQTT.js](https://github.com/mqttjs/MQTT.js) (MIT) and [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT).
