@@ -5,13 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0f1020">
 <title>Song Quiz Buzzer</title>
-<link rel="stylesheet" href="css/app.css?v=6">
+<link rel="stylesheet" href="css/app.css?v=8">
 <style>
   body { min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; text-align:center; padding:24px; }
   h1 { margin:0; font-size:2.2rem; }
   .card { width:min(360px, 100%); display:grid; gap:12px; }
   a.big { display:block; padding:20px; border-radius:16px; font-size:1.3rem; font-weight:800; color:#fff; text-decoration:none; }
   #code { text-transform:uppercase; text-align:center; font-size:1.6rem; letter-spacing:.2em; font-weight:800; padding:14px; }
+  .disclaimer { max-width:520px; font-size:.75rem; line-height:1.5; color:var(--muted); opacity:.85; margin-top:8px; }
   ol { text-align:left; color:var(--muted); line-height:1.6; padding-left:1.2em; }
 </style>
 </head>
@@ -29,9 +30,16 @@
       <li>The host opens this site on a laptop or TV and taps <b>Host a game</b>.</li>
       <li>The host scans the private host code with their phone to get the remote.</li>
       <li>Everyone else scans the player code, picks a team, and buzzes.</li>
-      <li>Music plays from Spotify as usual. The host pauses and plays it when the remote says so.</li>
+      <li>Music plays from the host’s Spotify. With Spotify connected, it pauses on every buzz and resumes on its own; otherwise the host follows the cues on the remote.</li>
     </ol>
   </div>
+  <footer class="disclaimer">
+    Song Quiz Buzzer is a free, non-commercial game made for family fun and private use only.
+    It is not affiliated with, endorsed by, or sponsored by Spotify or any artist or record label.
+    Music plays from the host’s own streaming account; no music is hosted or shared by this site.
+    Nothing you enter is stored on a server: names and scores live only in the host’s browser and pass through public relay servers while you play.
+    Provided as is, without any warranty. Play nice. 🎵
+  </footer>
 <script>
   const local = new URLSearchParams(location.search).get('local') === '1' ? '&local=1' : '';
   if (local) document.getElementById('host').href = 'host.html?local=1';

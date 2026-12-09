@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0f1020">
 <title>Song Quiz Buzzer</title>
-<link rel="stylesheet" href="css/app.css?v=6">
+<link rel="stylesheet" href="css/app.css?v=8">
 <style>
   :root { --bg:#0f1020; --panel:#1a1b33; --line:#2c2e52; --text:#f2f2f7; --muted:#9a9cc0; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -66,6 +66,7 @@
   <button class="go" id="joinBtn" disabled>Join game</button>
   <p class="muted">Keep this screen open with your phone unlocked. Turn the volume up so your team name can be shouted.</p>
   <p class="muted" id="joinStatus"></p>
+  <p class="muted" style="font-size:.72rem;opacity:.8">For family fun and private use only. Not affiliated with Spotify. Scores and names aren’t stored on any server.</p>
 </div>
 
 <div id="holdup"><div class="hu-top"></div><div class="hu-big"></div><div class="hu-sub"></div><div class="cd" id="cdHold"></div></div>
@@ -77,8 +78,8 @@
   <div id="scores"></div>
 </div>
 
-<script src="js/mqtt.min.js?v=6"></script>
-<script src="js/net.js?v=6"></script>
+<script src="js/mqtt.min.js?v=8"></script>
+<script src="js/net.js?v=8"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);

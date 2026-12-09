@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="theme-color" content="#0f1020">
 <title>Song Quiz Buzzer · Host</title>
-<link rel="stylesheet" href="css/app.css?v=6">
+<link rel="stylesheet" href="css/app.css?v=8">
 <style>
   .wrap { max-width:1400px; margin:0 auto; padding:20px; display:grid; gap:20px; grid-template-columns: 1fr 400px; }
   .col { display:grid; gap:20px; align-content:start; }
@@ -28,17 +28,28 @@
   #cue.play { background:#1f7a4d; } #cue.pause { background:#b3261e; } #cue.next { background:#7a5af8; }
   #cue.fresh { animation:cueflash .45s steps(1) 6; }
   @keyframes cueflash { 50% { filter:brightness(1.7); } }
-  #scores { display:grid; gap:10px; }
-  .lb { display:grid; grid-template-columns:56px 1fr auto auto; align-items:center; gap:16px; border-radius:16px; padding:12px 18px; position:relative; border:3px solid transparent; transition:transform .3s; }
-  .lb .rank { font-size:1.9rem; font-weight:900; text-align:center; }
-  .lb .name { font-weight:800; font-size:1.35rem; }
-  .lb .players { font-size:.85rem; opacity:.85; }
-  .lb .stats { display:flex; gap:12px; font-weight:700; font-size:1rem; background:rgba(0,0,0,.22); padding:6px 12px; border-radius:99px; white-space:nowrap; }
-  .lb .score { font-size:2.8rem; font-weight:900; min-width:2ch; text-align:right; line-height:1; }
-  .lb.out { opacity:.45; } .lb.up { border-color:#fff; box-shadow:0 0 0 4px rgba(255,255,255,.25); }
-  .lb.lead .rank { font-size:2.2rem; }
-  .lb .tag { position:absolute; top:-10px; right:16px; font-size:.75rem; font-weight:800; background:#111; padding:3px 9px; border-radius:99px; }
-  .lbhead { display:grid; grid-template-columns:56px 1fr auto auto; gap:16px; padding:0 18px; font-size:.8rem; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+  /* F1-style timing tower */
+  #scores { display:flex; flex-direction:column; gap:4px; position:relative; }
+  .lb { display:grid; grid-template-columns:44px 8px 64px 1fr auto 78px 74px; align-items:center; gap:12px; height:58px; padding:0 14px 0 0;
+        background:linear-gradient(90deg,#15162b,#1d1f3a); border-radius:6px; position:relative; overflow:hidden; transition:background .3s; }
+  .lb .pos { height:100%; display:flex; align-items:center; justify-content:center; font-size:1.5rem; font-weight:900; background:#fff; color:#0f1020; font-style:italic; }
+  .lb.p1 .pos { background:#ffd54a; }
+  .lb .stripe { width:8px; height:70%; border-radius:2px; }
+  .lb .abbr { font-size:1.5rem; font-weight:900; letter-spacing:.06em; font-style:italic; }
+  .lb .name { font-size:1rem; font-weight:600; opacity:.85; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .lb .name small { display:block; font-size:.75rem; opacity:.7; font-weight:500; }
+  .lb .stats { display:flex; gap:10px; font-weight:700; font-size:.9rem; opacity:.85; white-space:nowrap; }
+  .lb .gap { text-align:right; font-variant-numeric:tabular-nums; font-weight:700; color:var(--muted); font-size:1rem; }
+  .lb.p1 .gap { color:#ffd54a; }
+  .lb .score { text-align:right; font-size:2rem; font-weight:900; font-variant-numeric:tabular-nums; font-style:italic; }
+  .lb .chg { font-size:.8rem; font-weight:900; margin-left:8px; }
+  .lb .chg.up { color:#2ec27e; } .lb .chg.down { color:#ff6b6b; }
+  .lb.out { opacity:.45; }
+  .lb.up { background:linear-gradient(90deg,#2a2c55,#3a3d6e); box-shadow:inset 0 0 0 2px #fff; }
+  .lb .tag { font-size:.68rem; font-weight:900; letter-spacing:.06em; background:#fff; color:#0f1020; padding:2px 7px; border-radius:4px; margin-left:10px; vertical-align:2px; font-style:normal; opacity:1; }
+  .lb.up .tag { background:#ffd54a; }
+  .lbhead { display:grid; grid-template-columns:44px 8px 64px 1fr auto 78px 74px; gap:12px; padding:0 14px 4px 0; font-size:.72rem; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; }
+  .lbhead span:first-child { text-align:center; }
   .team { border-radius:16px; padding:16px; position:relative; border:3px solid transparent; }
   .team .name { font-weight:700; font-size:1.15rem; }
   .team .score { font-size:3rem; font-weight:800; line-height:1.1; }
@@ -167,11 +178,11 @@
   </div>
 </div>
 
-<script src="js/mqtt.min.js?v=6"></script>
-<script src="js/qrcode.js?v=6"></script>
-<script src="js/net.js?v=6"></script>
-<script src="js/game.js?v=6"></script>
-<script src="js/spotify.js?v=6"></script>
+<script src="js/mqtt.min.js?v=8"></script>
+<script src="js/qrcode.js?v=8"></script>
+<script src="js/net.js?v=8"></script>
+<script src="js/game.js?v=8"></script>
+<script src="js/spotify.js?v=8"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -378,24 +389,8 @@ function render() {
   if (deadline && s.answerRemainingMs > 0) timesUpPlayed = false;
   tick();
 
-  // Leaderboard (TV)
-  const ranked = [...s.teams].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
-  let lastScore = null, rank = 0;
-  $('scores').innerHTML = `<div class="lbhead"><span>#</span><span>Team</span><span>🎤 Artist · 🎵 Song · ✗ Wrong</span><span>Pts</span></div>` + ranked.map((t, i) => {
-    if (t.score !== lastScore) { rank = i + 1; lastScore = t.score; }
-    const out = s.lockedOut.includes(t.id), up = s.answeringTeam === t.id;
-    const tags = [];
-    if (s.claimed.artist === t.id) tags.push('artist');
-    if (s.claimed.song === t.id) tags.push('song');
-    const st = t.stats || { artist: 0, song: 0, wrong: 0 };
-    const medal = rank === 1 && t.score > 0 ? '👑' : rank;
-    return `<div class="lb ${out ? 'out' : ''} ${up ? 'up' : ''} ${rank === 1 ? 'lead' : ''}" style="background:${t.color}">
-      ${up ? '<span class="tag">ANSWERING</span>' : out ? '<span class="tag">OUT THIS SONG</span>' : tags.length ? `<span class="tag">${tags.join(' + ')} ✓</span>` : ''}
-      <div class="rank">${medal}</div>
-      <div><div class="name">${esc(t.name)}</div><div class="players">${t.players.map(esc).join(', ') || '&nbsp;'}</div></div>
-      <div class="stats"><span>🎤 ${st.artist}</span><span>🎵 ${st.song}</span><span>✗ ${st.wrong}</span></div>
-      <div class="score">${t.score}</div></div>`;
-  }).join('');
+  // Leaderboard (TV): F1-style timing tower
+  renderTower(s);
 
   // Mini scores (remote)
   $('miniScores').innerHTML = [...s.teams].sort((a, b) => b.score - a.score).map((t) => `<div class="row">
@@ -446,6 +441,45 @@ function render() {
       <button class="small" data-act="plus" data-id="${t.id}">+</button>
       <button class="small bad" data-act="remove" data-id="${t.id}">✕</button></div>`).join('');
   }
+}
+
+let towerSongSnapshot = { song: -1, ranks: {} };
+function abbr(name) {
+  const w = String(name).toUpperCase().replace(/[^A-Z0-9 ]/g, '').split(/\s+/).filter(Boolean);
+  return (w[0] || '???').slice(0, 3);
+}
+function renderTower(s) {
+  const box = $('scores');
+  // remember where each row was, for the slide animation
+  const before = {};
+  box.querySelectorAll('.lb').forEach((el) => { before[el.dataset.id] = el.getBoundingClientRect().top; });
+  const ranked = [...s.teams].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  const ranks = {}; let last = null, rank = 0;
+  ranked.forEach((t, i) => { if (t.score !== last) { rank = i + 1; last = t.score; } ranks[t.id] = rank; });
+  if (towerSongSnapshot.song !== s.song) towerSongSnapshot = { song: s.song, ranks: { ...ranks } };
+  const leader = ranked.length ? ranked[0].score : 0;
+  box.innerHTML = `<div class="lbhead"><span>Pos</span><span></span><span>Team</span><span></span><span>🎤 · 🎵 · ✗</span><span style="text-align:right">Gap</span><span style="text-align:right">Pts</span></div>` + ranked.map((t) => {
+    const r = ranks[t.id];
+    const out = s.lockedOut.includes(t.id), up = s.answeringTeam === t.id;
+    const st = t.stats || { artist: 0, song: 0, wrong: 0 };
+    const was = towerSongSnapshot.ranks[t.id];
+    const chg = was && was !== r ? (was > r ? `<span class="chg up">▲${was - r}</span>` : `<span class="chg down">▼${r - was}</span>`) : '';
+    const claimed = [s.claimed.artist === t.id ? 'ARTIST' : '', s.claimed.song === t.id ? 'SONG' : ''].filter(Boolean).join(' + ');
+    const tag = up ? 'ANSWERING' : out ? 'OUT' : claimed ? claimed + ' ✓' : '';
+    const gap = r === 1 ? 'LEADER' : (t.score - leader === 0 ? '=' : String(t.score - leader));
+    return `<div class="lb ${r === 1 ? 'p1' : ''} ${out ? 'out' : ''} ${up ? 'up' : ''}" data-id="${t.id}">
+      <div class="pos">${r}</div><div class="stripe" style="background:${t.color}"></div>
+      <div class="abbr">${esc(abbr(t.name))}</div>
+      <div class="name">${esc(t.name)}${chg}${tag ? `<span class="tag">${tag}</span>` : ''}<small>${t.players.map(esc).join(', ')}</small></div>
+      <div class="stats"><span>🎤${st.artist}</span><span>🎵${st.song}</span><span>✗${st.wrong}</span></div>
+      <div class="gap">${gap}</div><div class="score">${t.score}</div></div>`;
+  }).join('');
+  // slide rows from their old spot to the new one
+  box.querySelectorAll('.lb').forEach((el) => {
+    const old = before[el.dataset.id]; if (old === undefined) return;
+    const dy = old - el.getBoundingClientRect().top; if (!dy) return;
+    el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 600, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  });
 }
 
 function fmtBehind(ms) { return ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(2) + ' s'; }
